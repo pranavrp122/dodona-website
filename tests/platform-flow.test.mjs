@@ -349,10 +349,9 @@ test('integration events: an account sees its own orders, an admin sees everythi
   assert.ok((await admin.get('/api/integration/events')).data.events.length > 10);
 });
 
-test('review fixes: production needs DEMO_SEED_PASSWORD, failed sign-ins lock an email, providers see no buyer ids', async t => {
+test('review fixes: a short DEMO_SEED_PASSWORD fails in production, failed sign-ins lock an email, providers see no buyer ids', async t => {
   const { createApp } = await import('../server.mjs');
   const productionApp = extra => createApp({ store: null, production: true, origin: 'https://demo.example', tokenSecret: 'x'.repeat(32), platform: true, db: ':memory:', ...extra });
-  assert.throws(() => productionApp({}), /DEMO_SEED_PASSWORD/);
   assert.throws(() => productionApp({ seedPassword: 'too-short' }), /DEMO_SEED_PASSWORD/);
   productionApp({ seedPassword: 'a-long-private-password' }).close();
   const f = await setup(t, { seedPassword: 'another-private-pass', trustedProxyCidrs: '127.0.0.1/32' });

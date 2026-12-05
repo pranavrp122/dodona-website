@@ -43,6 +43,23 @@ export async function loadAccount() {
   }
 }
 
+// Only the three console paths are followed after sign-in.
+export const safeHome = home => (['/dashboard', '/provider', '/admin'].includes(home) ? home : '/dashboard');
+
+/** One-click entry to a seeded console: the button stays disabled while it works, and a failure shows in `alert`. */
+export async function openDemo(role, button, alert) {
+  alert.textContent = '';
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    location.assign(safeHome((await api('/api/auth/demo', { method: 'POST', body: { role } })).home));
+  } catch {
+    alert.textContent = 'That console could not be opened. Try again in a moment.';
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
+  }
+}
+
 export function toast(message) {
   const box = $('d-toasts');
   if (!box) return;

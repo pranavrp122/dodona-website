@@ -32,6 +32,16 @@
 
     <div class="p-signin" id="si-forms">
       <div class="c-stack">
+        <section class="c-ctr" aria-labelledby="si-demo-h">
+          <div class="c-ctr-h"><div><h2 id="si-demo-h">Demo accounts</h2><p>Open any console with one click. Each account comes loaded with orders, prices and emails. No password is needed and no real money moves.</p></div></div>
+          <ul class="p-demo-list">
+            <li><div><b>Sample Labs · buyer</b><span>Seven paid orders loaded</span></div><button type="button" class="btn btn-sm" data-demo="buyer" aria-label="Open Sample Labs">Open</button></li>
+            <li><div><b>Meridian Credit · lender</b><span>GPU fleet facilities</span></div><button type="button" class="btn btn-sm" data-demo="lender" aria-label="Open Meridian Credit">Open</button></li>
+            <li><div><b>Northwind Compute · provider</b><span>The mock neocloud's portal</span></div><button type="button" class="btn btn-sm" data-demo="provider" aria-label="Open Northwind Compute">Open</button></li>
+          </ul>
+          <p class="p-err p-demo-err" id="si-demo-err" role="alert"></p>
+        </section>
+
         <section class="c-ctr" aria-labelledby="si-h">
           <div class="c-ctr-h"><div><h2 id="si-h">Sign in</h2><p>With your email and password.</p></div></div>
           <form class="p-form" id="si-form" method="post" action="/sign-in" novalidate>
@@ -40,17 +50,6 @@
             <p class="p-err" id="si-err" role="alert"></p>
             <div class="c-acts"><button type="submit" class="btn btn-primary" id="si-submit"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-log-in"/></svg><span>Sign in</span></button></div>
           </form>
-        </section>
-
-        <section class="c-ctr" aria-labelledby="si-demo-h">
-          <div class="c-ctr-h"><div><h2 id="si-demo-h">Demo accounts</h2><p>Seeded with orders, prints and emails. "Use" fills the sign-in form. Any email works for a new account; nothing is verified and no real money moves.</p></div></div>
-          <ul class="p-demo-list">
-            <li><div><b>Sample Labs · buyer</b><span>demo@dodona.markets · seven paid orders loaded</span></div><button type="button" class="btn btn-sm" data-fill="demo@dodona.markets">Use</button></li>
-            <li><div><b>Meridian Credit · lender</b><span>credit@meridian.example · GPU fleet facilities</span></div><button type="button" class="btn btn-sm" data-fill="credit@meridian.example">Use</button></li>
-            <li><div><b>Northwind Compute · provider</b><span>ops@northwind.example · the mock neocloud's portal</span></div><button type="button" class="btn btn-sm" data-fill="ops@northwind.example">Use</button></li>
-            <li><div><b>Dodona · admin</b><span>admin@dodona.markets · every demo account</span></div><button type="button" class="btn btn-sm" data-fill="admin@dodona.markets">Use</button></li>
-          </ul>
-          <p class="p-demo-pass">Password for all four: <code>demo-dodona-2026</code></p>
         </section>
       </div>
 

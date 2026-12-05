@@ -1,12 +1,8 @@
-/** Sign-in page: sign in, create a demo account with any email, one-click fill for the seeded logins, redirect to the console the role belongs to. */
-import { api, loadAccount, signOut } from '/platform-shell.js';
+/** Sign-in page: one-click entry to the seeded consoles, sign in, create a demo account with any email, redirect to the console the role belongs to. */
+import { api, loadAccount, signOut, safeHome, openDemo } from '/platform-shell.js';
 
-const DEMO_PASSWORD = 'demo-dodona-2026';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const $ = id => document.getElementById(id);
-
-// Only the three console paths are followed after sign-in.
-const safeHome = home => (['/dashboard', '/provider', '/admin'].includes(home) ? home : '/dashboard');
 
 function setError(formId, errId, message, field) {
   $(errId).textContent = message || '';
@@ -40,12 +36,7 @@ function wireSignIn() {
         : $('si-pass').value.length < 8 ? ['si-pass', 'Enter the password, at least 8 characters.'] : null),
     });
   });
-  document.querySelectorAll('[data-fill]').forEach(button => button.addEventListener('click', () => {
-    $('si-email').value = button.dataset.fill;
-    $('si-pass').value = DEMO_PASSWORD;
-    setError('si-form', 'si-err', '');
-    $('si-submit').focus();
-  }));
+  document.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => openDemo(button.dataset.demo, button, $('si-demo-err'))));
 }
 
 function wireSignUp() {

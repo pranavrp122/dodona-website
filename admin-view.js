@@ -236,7 +236,7 @@ function syncSteps(s) {
         <li>Open the SQL editor, paste the file <code>supabase/demo-crm.sql</code> from this repository and run it. It creates six tables with row level security on and no public access.</li>
         <li>In the project's API settings, copy the project URL and the service role key. The key is a server secret, so never share it or put it in a browser.</li>
         <li>Add three lines to the server's environment: <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_ROLE_KEY</code> and <code>DEMO_SUPABASE_MIRROR=1</code>.</li>
-        <li>On the live site the demo platform also needs <code>DEMO_PLATFORM=1</code> and <code>DEMO_SEED_PASSWORD</code> (12 characters or more), which becomes the password of the seeded demo logins.</li>
+        <li>On the live site the demo platform also needs <code>DEMO_PLATFORM=1</code>. <code>DEMO_SEED_PASSWORD</code> (12 characters or more) is optional. It becomes the password of the seeded demo logins and is the only way into the seeded admin account.</li>
         <li>Restart the server. This panel then shows "Mirroring", and Supabase's Table editor shows the demo accounts within a minute.</li>
       </ol>
       ${s.missing?.length ? `<p class="fine c-ctr-foot">Still missing ${s.missing.map(m => `<code>${esc(m)}</code>`).join(', ')}.</p>` : ''}
@@ -255,7 +255,7 @@ const KIND_LOOK = {
 };
 export const ACTIVITY_HEADS = ['Time', 'Kind', 'What happened', 'Result', 'Detail'];
 export const FAILURE_HEADS = ['Time', 'Account', 'Kind', 'What happened', 'Result', 'Detail'];
-const AUTH_WORDS = { '/api/auth/sign-in': 'Signed in', '/api/auth/sign-out': 'Signed out', '/api/auth/sign-up': 'Signed up' };
+const AUTH_WORDS = { '/api/auth/sign-in': 'Signed in', '/api/auth/demo': 'Signed in', '/api/auth/sign-out': 'Signed out', '/api/auth/sign-up': 'Signed up' };
 
 // One plain sentence per row, e.g. "Clicked Pay now on /checkout" or "POST /api/orders/DOD-ABC/pay 402 card_declined".
 export function activityText(row) {

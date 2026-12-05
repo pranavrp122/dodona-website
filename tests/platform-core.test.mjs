@@ -67,6 +67,64 @@ test('sign-in is rate limited to ten tries per ten minutes per address', async t
   assert.ok(Number(limited.headers.get('retry-after')) > 0);
 });
 
+test('one-click entry opens the seeded buyer, lender and provider without a password and logs a sign-in', async t => {
+  const f = await setup(t);
+  const homes = { buyer: ['demo@dodona.markets', '/dashboard'], lender: ['credit@meridian.example', '/dashboard'], provider: ['ops@northwind.example', '/provider'] };
+  for (const [role, [email, home]] of Object.entries(homes)) {
+    const response = await f.anonymous.post('/api/auth/demo', { role });
+    assert.equal(response.status, 200, role);
+    assert.equal(response.data.home, home);
+    assert.equal(response.data.account.email, email);
+    assert.match(response.headers.get('set-cookie'), /^dodona_session=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+    const account = (await f.client(response.headers.get('set-cookie').split(';')[0]).get('/api/account')).data.account;
+    assert.deepEqual([account.email, account.role], [email, role]);
+  }
+  const admin = await f.as('admin@dodona.markets');
+  const buyerId = (await admin.get('/api/admin/accounts')).data.accounts.find(a => a.email === BUYER).id;
+  const rows = (await admin.get(`/api/admin/accounts/${buyerId}/activity?kind=auth`)).data.rows;
+  assert.ok(rows.some(r => r.ok && r.detail.path === '/api/auth/demo'), 'the one-click entry is an auth row under the buyer');
+});
+
+test('one-click entry refuses the admin, unknown roles, extra keys and a missing body, and is rate limited', async t => {
+  const f = await setup(t);
+  const cases = [[{ role: 'admin' }], [{ role: 'trader' }], [{ role: 'buyer', email: 'admin@dodona.markets' }], [{}], [undefined], ['', { 'Content-Type': 'application/json' }]];
+  for (const [body, headers] of cases) {
+    const response = await f.anonymous.post('/api/auth/demo', body, headers);
+    assert.ok(response.status >= 400 && response.status < 500, `${JSON.stringify(body)} answered ${response.status}`);
+    assert.equal(response.headers.get('set-cookie'), null, JSON.stringify(body));
+  }
+  assert.equal((await f.anonymous.post('/api/auth/demo', { role: 'buyer' }, { Origin: 'https://evil.example' })).status, 403);
+  // The four JSON bodies above reached the route and count toward its thirty tries; the rest stopped before it.
+  for (let i = 0; i < 26; i++) assert.equal((await f.anonymous.post('/api/auth/demo', { role: 'buyer' })).status, 200, `try ${i}`);
+  const limited = await f.anonymous.post('/api/auth/demo', { role: 'buyer' });
+  assert.equal(limited.status, 429);
+});
+
+test('in production with no seed password the app starts, one-click entry works and the published password opens nothing', async t => {
+  const { createApp } = await import('../server.mjs');
+  const productionApp = extra => createApp({ store: null, production: true, origin: 'https://demo.example', tokenSecret: 'x'.repeat(32), platform: true, db: ':memory:', ...extra });
+  assert.throws(() => productionApp({ seedPassword: 'too-short' }), /DEMO_SEED_PASSWORD/);
+  productionApp({}).close();
+  const site = { Origin: 'https://demo.example' };
+  const f = await setup(t, { production: true, origin: 'https://demo.example', tokenSecret: 'x'.repeat(32) });
+  for (const email of ['demo@dodona.markets', 'credit@meridian.example', 'ops@northwind.example', 'admin@dodona.markets']) {
+    assert.equal((await f.anonymous.post('/api/auth/sign-in', { email, password: 'demo-dodona-2026' }, site)).status, 401, email);
+  }
+  const opened = await f.anonymous.post('/api/auth/demo', { role: 'provider' }, site);
+  assert.equal(opened.status, 200);
+  assert.equal(opened.data.home, '/provider');
+  assert.match(opened.headers.get('set-cookie'), /; Secure/);
+  assert.equal((await f.anonymous.post('/api/auth/demo', { role: 'admin' }, site)).status, 400);
+});
+
+test('in production a seed password of 12 or more characters still signs in the admin', async t => {
+  const site = { Origin: 'https://demo.example' };
+  const f = await setup(t, { production: true, origin: 'https://demo.example', tokenSecret: 'x'.repeat(32), seedPassword: 'a-long-private-password' });
+  const admin = await f.anonymous.post('/api/auth/sign-in', { email: 'admin@dodona.markets', password: 'a-long-private-password' }, site);
+  assert.equal(admin.status, 200);
+  assert.equal(admin.data.home, '/admin');
+});
+
 test('sign-up validates input, sets the cookie and gives a provider its own neocloud', async t => {
   const f = await setup(t);
   const cases = [
@@ -293,7 +351,7 @@ test('GET /api/index flags synthetic prints after the real as-of date and stops 
 
 test('with the platform off every platform route and page is a 404 and the dashboard shows an in-progress page', async t => {
   const f = await setup(t, { platform: false });
-  for (const path of ['/api/auth/sign-in', '/api/orders', '/api/demo/advance', '/api/provider/overview', '/api/admin/accounts']) {
+  for (const path of ['/api/auth/sign-in', '/api/auth/demo', '/api/orders', '/api/demo/advance', '/api/provider/overview', '/api/admin/accounts']) {
     assert.equal((await f.anonymous.post(path, {})).status, 404, path);
   }
   for (const path of ['/api/offers', '/api/account', '/api/emails', '/api/statements', '/api/statements.csv', '/api/integration/events', '/api/portfolio', '/sign-in', '/offers', '/orders/DOD-ABCDEF', '/provider', '/admin', '/docs/neocloud-api']) {
