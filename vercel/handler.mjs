@@ -1,12 +1,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app/server.mjs';
-
-function runtimeOrigin() {
-  if (process.env.APP_ORIGIN) return process.env.APP_ORIGIN;
-  if (process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
-  return '';
-}
+import { runtimeOrigin, formSecret } from './app/lib/vercel-env.mjs';
 
 function configureEphemeralState() {
   if (!process.env.AUDIT_LOG_FILE) process.env.AUDIT_LOG_FILE = join(tmpdir(), 'dodona-audit.jsonl');
@@ -21,6 +16,7 @@ function getApp() {
     configureEphemeralState();
     app = createApp({
       origin: runtimeOrigin(),
+      tokenSecret: formSecret(),
       production: true,
       contractValues: process.env.SHOW_CONTRACT_VALUES === '1',
     });

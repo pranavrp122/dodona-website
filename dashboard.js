@@ -1,6 +1,6 @@
 /** Customer console: signed-in demo account, hash routes, positions with a split panel (delivery choice, listing, bids), provider and lender tools, overview panels. */
 import * as v from '/dashboard-view.js';
-import { loadAccount, mountShell, wireNavMore, toast, signOut } from '/platform-shell.js';
+import { loadAccount, mountShell, wireNavMore, toast, signOut, openDemo } from '/platform-shell.js';
 import { attachHover, whatIfBlock, whatIfParts } from '/dashboard-charts.js';
 import * as plat from '/dashboard-platform.js';
 
@@ -742,6 +742,7 @@ function showSignIn(account) {
   $('d-content').hidden = true;
   $('d-signin').hidden = false;
   if (account?.off) $('d-signin').innerHTML = '<p class="p-off">The platform is off on this server.</p>';
+  else $('d-signin').querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => openDemo(button.dataset.demo, button, $('d-signin-err'))));
 }
 
 function firstSelection() {

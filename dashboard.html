@@ -128,13 +128,14 @@
     <main id="main" class="d-main" data-screen="overview">
       <section class="d-signin c-ctr" id="d-signin" aria-labelledby="d-signin-h" hidden>
         <p class="eyebrow">Dodona</p>
-        <h1 id="d-signin-h">Sign in to see your positions</h1>
-        <p>Your console shows every price cap, fixed price and offtake you hold, with a Dodona Value marked daily against the Ornn index.</p>
+        <h1 id="d-signin-h">Dashboard in progress</h1>
+        <p>We're still building the dashboard. Until it opens, you can explore a sample account and see it from either side.</p>
         <div class="d-signin-acts">
-          <a class="btn btn-primary" href="/sign-in">Sign in</a>
-          <a class="btn" href="/sign-in#create">Create an account</a>
+          <button type="button" class="btn btn-primary" data-demo="buyer">View as a buyer</button>
+          <button type="button" class="btn btn-primary" data-demo="provider">View as a neocloud</button>
         </div>
-        <p class="fine">Any email works. The Sample Labs buyer login is listed on the sign-in page.</p>
+        <p class="p-err" id="d-signin-err" role="alert"></p>
+        <p class="fine">Already have an account? <a href="/sign-in">Sign in</a></p>
       </section>
 
       <div id="d-content">

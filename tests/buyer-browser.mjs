@@ -9,7 +9,6 @@ import { createApp } from '../server.mjs';
 import { listen, close } from './fixture.mjs';
 
 const SHOTS = process.env.SHOTS_DIR || join(process.env.TEMP || '.', 'platform-shots', 'buyer');
-const DEMO = { email: 'demo@dodona.markets', password: 'demo-dodona-2026' };
 const CARD_OK = '4242424242424242';
 const CARD_DECLINED = '4000000000000002';
 const executablePath = process.env.BROWSER_EXECUTABLE || undefined;
@@ -39,13 +38,28 @@ const optional = async (label, run) => {
   try { await run(); } catch (error) { notes.push(`${label}: ${error.message.split('\n')[0]}`); }
 };
 
-async function signIn(page) {
-  await page.goto(origin + '/sign-in');
-  await ready(page);
-  await page.locator('[data-fill="demo@dodona.markets"]').click();
-  check(await page.locator('#si-pass').inputValue() === DEMO.password, 'demo account fills the password');
-  await Promise.all([page.waitForURL(/\/dashboard/), page.locator('#si-submit').click()]);
-  await page.waitForSelector('body[data-portfolio="loaded"]', { timeout: 20000 });
+// The signed-out dashboard opens the buyer console in place, and the neocloud view in a fresh context lands on /provider.
+async function dashboardEntry(page) {
+  await page.goto(origin + '/dashboard');
+  await page.waitForSelector('body[data-portfolio="gate"]');
+  check((await page.locator('#d-signin-h').innerText()) === 'Dashboard in progress', 'signed-out dashboard says it is in progress');
+  check(await page.locator('#d-signin a[href="/sign-in"]').isVisible(), 'the gate still links to sign-in');
+  await shot(page, '00-dashboard-gate-1440-light');
+  const side = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', timezoneId: 'UTC' });
+  const neocloud = await side.newPage();
+  watch(neocloud);
+  await neocloud.goto(origin + '/dashboard');
+  await neocloud.waitForSelector('body[data-portfolio="gate"]');
+  await Promise.all([neocloud.waitForURL(/\/provider$/), neocloud.getByRole('button', { name: 'View as a neocloud' }).click()]);
+  check(new URL(neocloud.url()).pathname === '/provider', 'View as a neocloud lands on the provider portal');
+  await neocloud.goto(origin + '/sign-in');
+  await ready(neocloud);
+  await Promise.all([neocloud.waitForURL(/\/dashboard$/), neocloud.getByRole('button', { name: 'Open Sample Labs' }).click()]);
+  await neocloud.waitForSelector('body[data-portfolio="loaded"]', { timeout: 20000 });
+  check(true, 'Open Sample Labs on the sign-in page lands in the buyer console');
+  await side.close();
+  await Promise.all([page.waitForSelector('body[data-portfolio="loaded"]', { timeout: 20000 }), page.getByRole('button', { name: 'View as a buyer' }).click()]);
+  check(await page.locator('#d-rows tr').count() >= 7, 'View as a buyer lands in the console with the seeded positions');
 }
 
 async function dashboardChecks(page) {
@@ -198,14 +212,10 @@ try {
   await context.addInitScript(() => { try { localStorage.setItem('dodonaTheme', 'light'); } catch { /* blocked */ } });
   const page = await context.newPage();
   watch(page);
-  await page.goto(origin + '/dashboard');
-  await page.waitForSelector('body[data-portfolio="gate"]');
-  check(await page.locator('#d-signin a[href="/sign-in"]').isVisible(), 'signed-out dashboard shows the gate linking to sign-in');
-  await shot(page, '00-dashboard-gate-1440-light');
   await page.goto(origin + '/sign-in');
   await ready(page);
   await shot(page, '01-sign-in-1440-light');
-  await signIn(page);
+  await dashboardEntry(page);
   await dashboardChecks(page);
   await whatIfChecks(page);
   await optional('clock on the dashboard', () => clock(page, 'week'));

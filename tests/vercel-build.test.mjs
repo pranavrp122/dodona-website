@@ -45,3 +45,19 @@ test('Vercel bundle serves the app and excludes local state', async () => {
     await new Promise(resolveClose => server.close(resolveClose));
   }
 });
+
+test('a demo bundle starts with only DEMO_PLATFORM=1 and no secrets', async () => {
+  await stat(join(functionRoot, 'app', 'lib', 'vercel-env.mjs'));
+  for (const name of ['APP_ORIGIN', 'WAITLIST_FORM_SECRET', 'DEMO_SEED_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'VERCEL_ENV', 'VERCEL_URL']) delete process.env[name];
+  Object.assign(process.env, { DEMO_PLATFORM: '1', VERCEL_PROJECT_PRODUCTION_URL: 'dodona-demo.example', AUDIT_LOG_FILE: 'off', DEMO_DB_FILE: ':memory:' });
+  const { default: handler } = await import(pathToFileURL(join(functionRoot, 'handler.mjs')).href + '?demo');
+  const server = createServer((request, response) => handler(request, response));
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+  try {
+    const page = await fetch(`http://127.0.0.1:${server.address().port}/sign-in`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /aria-label="Open Sample Labs"/);
+  } finally {
+    await new Promise(resolveClose => server.close(resolveClose));
+  }
+});

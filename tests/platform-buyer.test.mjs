@@ -30,13 +30,28 @@ test('every buyer page is served in the console shell with external scripts only
   for (const path of ASSETS) assert.equal((await fetch(f.origin + path)).status, 200, path);
 });
 
-test('the sign-in page lists the four demo logins and makes accounts with a role choice', async t => {
+test('the sign-in page opens the three demo consoles with one click and makes accounts with a role choice', async t => {
   const f = await setup(t);
   const html = await (await fetch(f.origin + '/sign-in')).text();
-  for (const email of ['demo@dodona.markets', 'credit@meridian.example', 'ops@northwind.example', 'admin@dodona.markets']) assert.ok(html.includes(`data-fill="${email}"`), email);
-  assert.ok(html.includes('demo-dodona-2026'));
+  for (const [role, company] of [['buyer', 'Sample Labs'], ['lender', 'Meridian Credit'], ['provider', 'Northwind Compute']]) {
+    assert.ok(html.includes(`data-demo="${role}" aria-label="Open ${company}">Open</button>`), role);
+  }
+  assert.ok(!html.includes('demo-dodona-2026'), 'no published password');
+  assert.ok(!html.includes('data-fill') && !html.includes('admin@dodona.markets') && !/· admin</.test(html), 'no admin row and no fill buttons');
+  assert.ok(html.indexOf('id="si-demo-h"') < html.indexOf('id="si-form"'), 'demo accounts come before the sign-in form');
   for (const role of ['buyer', 'lender', 'provider']) assert.ok(html.includes(`<option value="${role}">`), role);
   assert.ok(!html.includes('<option value="admin">'), 'sign-up cannot make an admin');
+});
+
+test('the signed-out dashboard says it is in progress and opens the demo as a buyer or a neocloud', async t => {
+  const f = await setup(t);
+  const html = await (await fetch(f.origin + '/dashboard')).text();
+  const panel = html.slice(html.indexOf('id="d-signin"'), html.indexOf('</section>', html.indexOf('id="d-signin"')));
+  assert.match(panel, /<h1 id="d-signin-h">Dashboard in progress<\/h1>/);
+  assert.ok(panel.includes('data-demo="buyer">View as a buyer</button>') && panel.includes('data-demo="provider">View as a neocloud</button>'));
+  assert.match(panel, /role="alert"/);
+  assert.ok(panel.includes('Already have an account? <a href="/sign-in">Sign in</a>'));
+  assert.ok(!html.includes('Sign in to see your positions'));
 });
 
 test('the card form never names its fields, so no submit can put the card in a URL', async t => {
@@ -57,7 +72,7 @@ test('without a session the dashboard shows the gate to /sign-in and the APIs an
   const f = await setup(t);
   const html = await (await fetch(f.origin + '/dashboard')).text();
   const gate = html.slice(html.indexOf('id="d-signin"'), html.indexOf('</section>', html.indexOf('id="d-signin"')));
-  assert.ok(gate.includes('href="/sign-in"') && gate.includes('href="/sign-in#create"'));
+  assert.ok(gate.includes('href="/sign-in"') && gate.includes('data-demo="buyer"'));
   assert.ok(!html.includes('id="d-demo-login"'), 'no sessionStorage demo login left');
   assert.equal((await f.anonymous.get('/api/account')).status, 401);
   assert.equal((await f.anonymous.get('/api/portfolio')).status, 401);

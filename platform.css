@@ -64,8 +64,7 @@
 .p-demo-list li:first-child{border-top:0}
 .p-demo-list b{display:block;font-size:13.5px}
 .p-demo-list span{display:block;font-size:12.5px;color:var(--c-muted);overflow-wrap:anywhere}
-.p-demo-pass{padding:12px 16px;border-top:1px solid var(--c-grid);font-size:13px;color:var(--c-muted)}
-.p-demo-pass code{color:var(--c-text);font-weight:600}
+.p-demo-err{margin:0 16px 12px}
 .p-signed{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 16px}
 
 /* offers board */
