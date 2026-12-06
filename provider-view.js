@@ -113,7 +113,7 @@ export function incomeList(income) {
   const totalMonth = income.month.premiums + income.month.computeBills + income.month.floorPayouts;
   const totalAll = income.toDate.premiums + income.toDate.computeBills + income.toDate.floorPayouts;
   return `<dl class="p-income">
-    ${row('Premiums received', 'Your 85% share of cap premiums', income.month.premiums, income.toDate.premiums)}
+    ${row('Premiums received', 'Your 90% share of cap premiums', income.month.premiums, income.toDate.premiums)}
     ${row('Compute bills', 'Invoiced at settlement, paid through escrow', income.month.computeBills, income.toDate.computeBills)}
     ${row('Floor payouts', 'From the matched buyer pool', income.month.floorPayouts, income.toDate.floorPayouts)}
     <div class="is-total"><dt>This month</dt><dd>${money(totalMonth)}<small>${money(totalAll)} to date</small></dd></div>
@@ -179,8 +179,8 @@ export function settledRows(orders) {
 }
 
 /* ---------- contracts and what-if ---------- */
-export const NEOCLOUD_SHARE = 0.85;
-// A sold cap counts the neocloud's 85% of the premium; a bought floor counts the whole premium paid.
+export const NEOCLOUD_SHARE = 0.90;
+// A sold cap counts the neocloud's 90% of the premium; a bought floor counts the whole premium paid.
 export function normalizeContract(c = {}) {
   const kind = kindKey(c.kind ?? c.type), count = num(c.count) ?? 0;
   const days = Math.max(0, (Date.parse(c.end) - Date.parse(c.start)) / 86400000) || 0;
@@ -216,7 +216,7 @@ export function contractRows(contracts) {
     <td><span class="d-pos">${gpuChip(c.gpu)}<span class="d-pos-l">${int(c.count)} GPUs</span></span></td>
     <td>${escapeHtml(windowText(c.start, c.end))}<span class="d-sub">${int(c.hours)} GPU-hours</span></td>
     <td class="r">${rate(c.strike)}</td>
-    <td class="r">${money(c.premium)}<span class="d-sub">${c.kind === 'floor' ? 'paid' : 'your 85% received'}</span></td>
+    <td class="r">${money(c.premium)}<span class="d-sub">${c.kind === 'floor' ? 'paid' : 'your 90% received'}</span></td>
     <td class="r">${c.expectedAvg == null ? '—' : rate(c.expectedAvg)}${c.settled ? '<span class="d-sub">final window average</span>' : ''}</td>
     <td class="r ${toneOf(c.value)}">${c.settled ? statusPill('settled') : signedMoney(c.value)}</td></tr>`).join('');
 }

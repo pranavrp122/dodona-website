@@ -98,7 +98,7 @@ try {
   check(await money(page, 'co-q-fee') < atmFee, 'a higher cap costs less');
   const be = Number((await page.locator('#co-q-be').innerText()).match(/[\d.]+/)[0]);
   check(cents(be, otm + Number((await page.locator('#co-q-per').innerText()).match(/[\d.]+/)[0])), 'pays-off-above is the cap plus the fee per GPU-hour');
-  check(cents(await money(page, 'co-q-platform'), Math.round(await money(page, 'co-q-fee') * 15) / 100), 'Dodona fee is 15% of the fee');
+  check(cents(await money(page, 'co-q-platform'), Math.round(await money(page, 'co-q-fee') * 10) / 100), 'Dodona fee is 10% of the fee');
   await page.locator('#co-strike-in').fill('0');
   check(await page.locator('#co-strike-err').isVisible() && await page.locator('#co-buy').isDisabled(), 'a zero cap price is rejected');
   await page.locator('#co-strike-in').fill('3.33');

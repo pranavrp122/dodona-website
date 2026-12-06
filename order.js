@@ -48,7 +48,7 @@ function terms(order) {
     ['Window', windowLabel(order.start, order.end), `${utcStamp(order.start)} to ${utcStamp(order.end)}`],
     [lock ? 'Fixed price' : isFloor(order.kind) ? 'Floor' : 'Cap', `${rate(order.strike)} per GPU-hour`, lock ? 'Paid on every hour, whatever the index does' : 'Settles on the average daily index over the window'],
     ['GPU-hours', Math.round(b.gpuHours ?? 0).toLocaleString('en-US')],
-    ...(lock ? [] : [['Premium', `${rate(b.premiumPerGpuHour)}/GPU-h · ${money(b.premiumTotal)}`], ['of which Dodona platform fee (15%)', money(b.platformFee), '', 'is-sub']]),
+    ...(lock ? [] : [['Premium', `${rate(b.premiumPerGpuHour)}/GPU-h · ${money(b.premiumTotal)}`], ['of which Dodona platform fee (10%)', money(b.platformFee), '', 'is-sub']]),
     ['Break-even', be.text],
     ...(order.payment?.method === 'card' ? [['Paid with', `${order.payment.brand} ending ${order.payment.last4}`]] : []),
     ['Paid', ['pending_payment', 'cancelled'].includes(order.status) ? 'Not yet' : b.payNow > 0 ? money(b.payNow) : 'Nothing charged', lock ? 'The compute bill comes at settlement' : '', 'is-total'],

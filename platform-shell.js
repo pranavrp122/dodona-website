@@ -140,7 +140,7 @@ export const eventItems = events => events.map(e => {
 }).join('');
 
 const FLOWS = {
-  buyer_to_neocloud: 'Compute bill to the neocloud', premium_to_neocloud: 'Premium to the neocloud (85%)', premium_to_dodona: 'Platform fee to Dodona (15%)',
+  buyer_to_neocloud: 'Compute bill to the neocloud', premium_to_neocloud: 'Premium to the neocloud (90%)', premium_to_dodona: 'Platform fee to Dodona (10%)',
   resale_to_holder: 'Resale proceeds to you', floor_to_holder: 'Floor payout to you',
 };
 export const payoutRows = payouts => payouts.map(p => `<tr><th scope="row">${esc(FLOWS[p.direction] || p.direction)}${p.orderRef ? `<span class="d-sub">${esc(p.orderRef)}</span>` : ''}</th>

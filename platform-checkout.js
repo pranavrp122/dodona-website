@@ -3,7 +3,7 @@ import { escapeHtml as esc, windowLabel, utcStamp } from '/dashboard-view.js';
 import { api, startPage, toast, money, rate, kindPill, kindName, isFloor, isLock, breakEven } from '/platform-shell.js';
 
 const HOUR_MS = 3600000;
-const PLATFORM_SHARE = 0.15;
+const PLATFORM_SHARE = 0.10;
 const DECLINES = {
   card_declined: 'The card was declined. Try 4242 4242 4242 4242 to see a successful payment.',
   insufficient_funds: 'The card was declined for insufficient funds. Try another test card.',
@@ -42,7 +42,7 @@ function lines() {
     ['Window', windowLabel(t.start, t.end), `${utcStamp(t.start)} to ${utcStamp(t.end)}`],
     [lock ? 'Fixed price' : isFloor(t.kind) ? 'Floor' : 'Cap', `${rate(t.strike)} per GPU-hour`, lock ? '' : 'Settles on the average daily index over the window'],
     ['GPU-hours', Math.round(b.gpuHours).toLocaleString('en-US')],
-    ...(lock ? [] : [['Premium', `${rate(b.premiumPerGpuHour)} × GPU-hours = ${money(b.premiumTotal)}`], ['of which Dodona platform fee (15%)', money(b.platformFee), '', 'is-sub']]),
+    ...(lock ? [] : [['Premium', `${rate(b.premiumPerGpuHour)} × GPU-hours = ${money(b.premiumTotal)}`], ['of which Dodona platform fee (10%)', money(b.platformFee), '', 'is-sub']]),
     [used, money(b.computeCostIfUsed), 'Not charged now'],
     ['Break-even', be.text],
     ['Pay now', b.payNow > 0 ? money(b.payNow) : 'Nothing', lock ? 'A fixed price has no premium. The compute bill comes at settlement.' : '', 'is-total'],
@@ -70,7 +70,7 @@ function renderPayment() {
   $('co-pay-p').textContent = free ? 'Nothing is charged today.' : 'The card number is never stored; only the brand and last four digits are kept.';
   $('co-pay-fine').textContent = free
     ? 'The compute bill is paid through the escrow agent at settlement. Dodona never holds funds.'
-    : 'Paid through the escrow agent. Dodona never holds funds. The premium goes 85% to the neocloud and 15% to Dodona.';
+    : 'Paid through the escrow agent. Dodona never holds funds. The premium goes 90% to the neocloud and 10% to Dodona.';
   $('co-pay-lbl').textContent = free ? 'Confirm order' : `Pay ${money(breakdownOf().payNow)}`;
 }
 

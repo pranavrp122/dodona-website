@@ -68,13 +68,13 @@ function quoteHtml(input, q) {
   const rows = [
     [lock ? 'Fixed price' : isFloor(input.kind) ? 'Floor' : 'Cap', `${rate(q.strike)} per GPU-hour`],
     ['GPU-hours', Math.round(q.gpuHours).toLocaleString('en-US')],
-    ...(lock ? [] : [['Premium', `${rate(q.premiumPerGpuHour)} × GPU-hours = ${money(q.premiumTotal)}`], ['of which Dodona platform fee (15%)', money(q.platformFee), 'is-sub']]),
+    ...(lock ? [] : [['Premium', `${rate(q.premiumPerGpuHour)} × GPU-hours = ${money(q.premiumTotal)}`], ['of which Dodona platform fee (10%)', money(q.platformFee), 'is-sub']]),
     [lock ? 'Compute bill at the fixed price' : isFloor(input.kind) ? 'Floor revenue if the average ends below it' : 'Compute bill if you use the hours at the cap', money(q.costIfUsed)],
     ['Break-even', be.text],
     ['Pay now', lock ? 'Nothing' : money(q.payNow), 'is-total'],
   ];
   return `<dl class="p-lines">${rows.map(([t, d, cls]) => `<div${cls ? ` class="${cls}"` : ''}><dt>${esc(t)}</dt><dd>${esc(d)}</dd></div>`).join('')}</dl>
-    <div class="p-form"><p class="fine">Index as of ${esc(q.asOf || '—')} · method ${esc(q.method || 'black76-asian-v0')}. Premiums go 85% to the neocloud and 15% to Dodona, through the escrow agent.</p>
+    <div class="p-form"><p class="fine">Index as of ${esc(q.asOf || '—')} · method ${esc(q.method || 'black76-asian-v0')}. Premiums go 90% to the neocloud and 10% to Dodona, through the escrow agent.</p>
       <div class="c-acts"><button type="button" class="btn btn-primary" id="cu-go">${icon('credit-card')}<span>${lock ? 'Continue to confirm' : 'Continue to payment'}</span></button></div>
       <p class="p-err" id="cu-go-err" role="alert"></p></div>`;
 }
