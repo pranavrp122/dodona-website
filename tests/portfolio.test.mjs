@@ -210,5 +210,5 @@ test('console panels: coverage, savings, upcoming dates and billing come from th
   assert.deepEqual(invoices.map(i => [i.id, i.status]), [['INV-202610', 'due'], ['INV-202609', 'paid']]);
   close6(invoices[1].premiums, 0.12 * 256 * 62 * 24, 'H2 premium billed in September');
   close6(invoices[0].total, 0.25 * 64 * 7 * 24, 'the H7 premium alone in October');
-  close6(invoices[0].platformFee, invoices[0].premiums * 0.15, 'platform share sits inside the premium');
+  close6(invoices[0].platformFee, invoices[0].premiums * 0.10, 'platform share sits inside the premium');
 });

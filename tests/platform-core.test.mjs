@@ -230,7 +230,7 @@ test('an order from an offer carries the full breakdown; a cap pays its premium 
   assert.equal(order.status, 'pending_payment');
   assert.equal(order.gpuHours, hours);
   assert.equal(order.breakdown.premiumTotal, Math.round(offer.premiumPerGpuHour * hours * 100) / 100);
-  assert.equal(order.breakdown.platformFee, Math.round(order.breakdown.premiumTotal * 0.15 * 100) / 100);
+  assert.equal(order.breakdown.platformFee, Math.round(order.breakdown.premiumTotal * 0.10 * 100) / 100);
   assert.ok(!('bookingFee' in order.breakdown), 'no flat per-order fee');
   assert.equal(order.breakdown.payNow, order.breakdown.premiumTotal, 'a cap pays the premium up front and nothing else');
   assert.equal(order.breakdown.breakEven, Math.round((offer.strike + offer.premiumPerGpuHour) * 100) / 100);

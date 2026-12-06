@@ -213,7 +213,7 @@ export function positionSummary(portfolio) {
 
 /* ---------- console panels: coverage, savings, upcoming dates, billing ---------- */
 export const PLANNED_GPUS = 300;
-export const PLATFORM_SHARE = 0.15;
+export const PLATFORM_SHARE = 0.10;
 const HOUR_MS = 3600000;
 const noonOf = asOf => Date.parse(asOf.slice(0, 10) + 'T12:00:00Z');
 const sumOf = (items, pick) => items.reduce((total, item) => total + pick(item), 0);
