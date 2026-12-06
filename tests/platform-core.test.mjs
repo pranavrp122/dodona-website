@@ -75,14 +75,40 @@ test('one-click entry opens the seeded buyer, lender and provider without a pass
     assert.equal(response.status, 200, role);
     assert.equal(response.data.home, home);
     assert.equal(response.data.account.email, email);
-    assert.match(response.headers.get('set-cookie'), /^dodona_session=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/);
-    const account = (await f.client(response.headers.get('set-cookie').split(';')[0]).get('/api/account')).data.account;
+    const [session, pass] = response.headers.getSetCookie();
+    assert.match(session, /^dodona_session=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+    assert.match(pass, /^dodona_demo=demo-[a-z]+\.\d{13}\.[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+    const account = (await f.client(session.split(';')[0]).get('/api/account')).data.account;
     assert.deepEqual([account.email, account.role], [email, role]);
   }
   const admin = await f.as('admin@dodona.markets');
   const buyerId = (await admin.get('/api/admin/accounts')).data.accounts.find(a => a.email === BUYER).id;
   const rows = (await admin.get(`/api/admin/accounts/${buyerId}/activity?kind=auth`)).data.rows;
   assert.ok(rows.some(r => r.ok && r.detail.path === '/api/auth/demo'), 'the one-click entry is an auth row under the buyer');
+});
+
+test('a one-click session works on another server instance with its own database', async t => {
+  const tokenSecret = 'shared-secret-'.repeat(3);
+  const first = await setup(t, { tokenSecret });
+  const second = await setup(t, { tokenSecret });
+  const stranger = await setup(t, { tokenSecret: 'a-different-secret-'.repeat(2) });
+  const opened = await first.anonymous.post('/api/auth/demo', { role: 'lender' });
+  const cookies = opened.headers.getSetCookie().map(cookie => cookie.split(';')[0]);
+  assert.equal(cookies.length, 2);
+  const both = cookies.join('; ');
+  const elsewhere = await second.client(both).get('/api/account');
+  assert.equal(elsewhere.status, 200, 'the second instance adopts the session');
+  assert.equal(elsewhere.data.account.email, 'credit@meridian.example');
+  assert.equal((await second.client(both).get('/api/account')).status, 200, 'and keeps it');
+  assert.equal((await second.client(cookies[0]).get('/api/account')).status, 200, 'now stored there, the session alone is enough');
+  assert.notEqual((await stranger.client(both).get('/api/account')).status, 200, 'a pass signed with another secret is refused');
+  const tampered = both.replace(/dodona_demo=demo-lender/, 'dodona_demo=demo-buyer');
+  assert.notEqual((await stranger.client(tampered).get('/api/account')).status, 200, 'a pass naming another account is refused');
+  const third = await setup(t, { tokenSecret });
+  assert.notEqual((await third.client(tampered).get('/api/account')).status, 200, 'a pass naming another account is refused with the right secret too');
+  assert.notEqual((await third.client(cookies[1]).get('/api/account')).status, 200, 'the pass alone opens nothing');
+  const signedOut = await first.client(both).post('/api/auth/sign-out', {});
+  assert.ok(signedOut.headers.getSetCookie().some(cookie => /^dodona_demo=; .*Max-Age=0/.test(cookie)), 'sign-out clears the pass');
 });
 
 test('one-click entry refuses the admin, unknown roles, extra keys and a missing body, and is rate limited', async t => {

@@ -225,7 +225,7 @@ export function createApp({
   // Admin portal block: the Supabase CRM mirror behind the admin sync routes (an injected `mirror` wins, else one built from
   // SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and DEMO_SUPABASE_MIRROR=1), and the /admin page and its assets (lib/admin-portal.mjs).
   const crm = mirror ?? createMirrorService({ logger, now, ...crmMirror });
-  const demo = createPlatform({ db, enabled: platform, prices, now, limit, clientAddress, origin, production, logger, json, readJson, extraRoutes: platformRoutes, settle: settleAccount, mirror: crm, seedPassword });
+  const demo = createPlatform({ db, enabled: platform, prices, now, limit, clientAddress, origin, production, logger, json, readJson, extraRoutes: platformRoutes, settle: settleAccount, mirror: crm, seedPassword, sessionSecret: tokenSecret });
   const adminPortal = createAdminPortal({ demo, mirror: crm, origin, settings: siteSettings, logger });
   const forms = createFormRoutes({ store: formStore, settings: siteSettings, origin, now, logger, issueToken, verifyToken, limit, clientAddress });
   async function isAvailable() {
