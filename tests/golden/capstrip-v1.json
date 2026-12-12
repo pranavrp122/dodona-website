@@ -1,0 +1,53 @@
+{
+ "tolerance": {"per_hour_abs": 1e-09, "micro_dollars": 1},
+ "model_params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1},
+ "commercial": {"p_no_show": 0.25, "loss_max": 0.35, "tau_days": 5.0, "supplier_markup": 0.1, "take": 0.15, "min_fee": 0.005},
+ "caplets": [
+  {"name": "black_flat", "F": 1.0, "K": 1.1, "t_years": 0.04794520547945205, "params": {"sigma": 0.6, "kappa": 0.0, "lam": 0.0, "mu_j": 0.0, "delta_j": 0.0}, "call": 0.018829137634726517, "put": 0.1188291376347266},
+  {"name": "black_atm", "F": 3.19, "K": 3.19, "t_years": 0.0821917808219178, "params": {"sigma": 0.5, "kappa": 0.0, "lam": 0.0, "mu_j": 0.0, "delta_j": 0.0}, "call": 0.18226918354028765, "put": 0.18226918354028765},
+  {"name": "ou_only", "F": 3.19, "K": 3.5, "t_years": 0.0821917808219178, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 0.0, "mu_j": 0.0, "delta_j": 0.0}, "call": 0.06859826376719647, "put": 0.3785982637671965},
+  {"name": "ou_fast", "F": 3.19, "K": 3.5, "t_years": 0.2465753424657534, "params": {"sigma": 0.8, "kappa": 6.0, "lam": 0.0, "mu_j": 0.0, "delta_j": 0.0}, "call": 0.16943412224485344, "put": 0.4794341222448535},
+  {"name": "default_otm10", "F": 3.19, "K": 3.509, "t_years": 0.052054794520547946, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1}, "call": 0.04694217269981048, "put": 0.36594217269981044},
+  {"name": "default_atm", "F": 3.19, "K": 3.19, "t_years": 0.1643835616438356, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1}, "call": 0.2513157987991954, "put": 0.2513157987991954},
+  {"name": "default_itm", "F": 3.19, "K": 2.5, "t_years": 0.052054794520547946, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1}, "call": 0.6920449025044629, "put": 0.0020449025044629865},
+  {"name": "heavy_jumps", "F": 3.19, "K": 3.83, "t_years": 0.2465753424657534, "params": {"sigma": 0.8, "kappa": 3.0, "lam": 4.0, "mu_j": 0.1, "delta_j": 0.15}, "call": 0.23052850339256506, "put": 0.8705285033925652},
+  {"name": "neg_jumps", "F": 3.19, "K": 2.8, "t_years": 0.0821917808219178, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 1.0, "mu_j": -0.05, "delta_j": 0.2}, "call": 0.436595221993876, "put": 0.04659522199387589},
+  {"name": "zero_time", "F": 3.19, "K": 3.0, "t_years": 0.0, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1}, "call": 0.18999999999999995, "put": 0.0}
+ ],
+ "prob_itm": [
+  {"name": "pitm_black", "F": 3.19, "K": 3.5, "t_years": 0.0821917808219178, "params": {"sigma": 0.5, "kappa": 0.0, "lam": 0.0, "mu_j": 0.0, "delta_j": 0.0}, "p_itm": 0.23617668973925515},
+  {"name": "pitm_default", "F": 3.19, "K": 3.5, "t_years": 0.033904109589041095, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1}, "p_itm": 0.14783141382270418},
+  {"name": "pitm_itm", "F": 3.19, "K": 3.0, "t_years": 0.1643835616438356, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1}, "p_itm": 0.580639398324306},
+  {"name": "pitm_zero_t", "F": 3.19, "K": 3.0, "t_years": 0.0, "params": {"sigma": 0.5, "kappa": 1.0, "lam": 2.0, "mu_j": 0.05, "delta_j": 0.1}, "p_itm": 1.0}
+ ],
+ "cap_quotes": [
+  {"name": "A_week_64gpu_lead3",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-28T00:00:00Z", "window_end": "2027-01-04T00:00:00Z", "claim_by": "2026-12-25T00:00:00Z", "gpus": 64, "cap": 3.5, "posted_rate": 3.19, "forward": "flat"},
+   "outputs": {"quantity_gpu_hours": 10752.0, "n_buckets": 7, "f_avg": 3.19, "lead_days": 3.0, "option_leg": 0.0482054261792648, "reservation_leg": 0.1531870479247451, "cost": 0.2013924741040099, "gross": 0.2606255547228364, "fee_total_micro": 2802245965, "platform_fee_micro": 420336895, "supplier_fee_micro": 2381909070, "option_share": 0.23936061361642008, "break_even": 3.760625554722836, "intrinsic": 0.0, "in_the_money": false, "implied_flat_vol": 1.3140743481375843, "delta": 0.22430438498662786, "vega": 0.1989433651006487}},
+  {"name": "B_week_64gpu_lead7",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-28T00:00:00Z", "window_end": "2027-01-04T00:00:00Z", "claim_by": "2026-12-21T00:00:00Z", "gpus": 64, "cap": 3.5, "posted_rate": 3.19, "forward": "flat"},
+   "outputs": {"quantity_gpu_hours": 10752.0, "n_buckets": 7, "f_avg": 3.19, "lead_days": 7.0, "option_leg": 0.0482054261792648, "reservation_leg": 0.06883137756020091, "cost": 0.1170368037394657, "gross": 0.1514593930746027, "fee_total_micro": 1628491395, "platform_fee_micro": 244273709, "supplier_fee_micro": 1384217686, "option_share": 0.41188262699461914, "break_even": 3.6514593930746027, "intrinsic": 0.0, "in_the_money": false, "implied_flat_vol": 0.9245895185189239, "delta": 0.22430438498662786, "vega": 0.1989433651006487}},
+  {"name": "C_month_8gpu",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2027-01-15T00:00:00Z", "window_end": "2027-02-14T00:00:00Z", "claim_by": "2027-01-08T00:00:00Z", "gpus": 8, "cap": 3.83, "posted_rate": 3.19, "forward": "flat"},
+   "outputs": {"quantity_gpu_hours": 5760.0, "n_buckets": 30, "f_avg": 3.19, "lead_days": 7.0, "option_leg": 0.05289511138530259, "reservation_leg": 0.06883137756020091, "cost": 0.1217264889455035, "gross": 0.1575283974588869, "fee_total_micro": 907363570, "platform_fee_micro": 136104536, "supplier_fee_micro": 771259034, "option_share": 0.43454068086185854, "break_even": 3.987528397458887, "intrinsic": 0.0, "in_the_money": false, "implied_flat_vol": 0.7883121017203674, "delta": 0.17422730166018516, "vega": 0.2572839928131978}},
+  {"name": "D_partial_day_1gpu",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-14T06:00:00Z", "window_end": "2026-12-15T00:00:00Z", "claim_by": "2026-12-13T06:00:00Z", "gpus": 1, "cap": 3.19, "posted_rate": 3.19, "forward": "flat"},
+   "outputs": {"quantity_gpu_hours": 18.0, "n_buckets": 1, "f_avg": 3.19, "lead_days": 1.0, "option_leg": 0.04816866869389959, "reservation_leg": 0.22852822145289167, "cost": 0.2766968901467913, "gross": 0.35807832842525933, "fee_total_micro": 6445410, "platform_fee_micro": 966812, "supplier_fee_micro": 5478598, "option_share": 0.17408460452282457, "break_even": 3.5480783284252593, "intrinsic": 0.0, "in_the_money": false, "implied_flat_vol": 3.8137212871352055, "delta": 0.5029342456451129, "vega": 0.0931836553136025}},
+  {"name": "E_month_8gpu_curve",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2027-01-15T00:00:00Z", "window_end": "2027-02-14T00:00:00Z", "claim_by": "2027-01-08T00:00:00Z", "gpus": 8, "cap": 3.83, "posted_rate": 3.19, "forward": {"manual_points": [[0, 1.0], [120, 1.088]]}},
+   "outputs": {"quantity_gpu_hours": 5760.0, "n_buckets": 30, "f_avg": 3.30316525, "lead_days": 7.0, "option_leg": 0.07608704754263815, "reservation_leg": 0.07127317067914904, "cost": 0.1473602182217872, "gross": 0.19070145887525403, "fee_total_micro": 1098440404, "platform_fee_micro": 164766061, "supplier_fee_micro": 933674343, "option_share": 0.516333705668934, "break_even": 4.020701458875254, "intrinsic": 0.0, "in_the_money": false, "implied_flat_vol": 0.7776257688858588, "delta": 0.22731386485340374, "vega": 0.3149881970511352}},
+  {"name": "F_in_the_money",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-28T00:00:00Z", "window_end": "2027-01-04T00:00:00Z", "claim_by": "2026-12-25T00:00:00Z", "gpus": 64, "cap": 2.5, "posted_rate": 3.19, "forward": "flat"},
+   "outputs": {"quantity_gpu_hours": 10752.0, "n_buckets": 7, "f_avg": 3.19, "lead_days": 3.0, "option_leg": 0.6920600117576126, "reservation_leg": 0.1531870479247451, "cost": 0.8452470596823577, "gross": 1.0938491360595217, "fee_total_micro": 11761065911, "platform_fee_micro": 1764159887, "supplier_fee_micro": 9996906024, "option_share": 0.8187665414863288, "break_even": 3.5938491360595215, "intrinsic": 0.69, "in_the_money": true, "implied_flat_vol": 2.75405133567475, "delta": 0.9851928607248108, "vega": 0.025424505535659447}}
+ ],
+ "fixed_strike_quotes": [
+  {"name": "G_fixed_strike_week",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-28T00:00:00Z", "window_end": "2027-01-04T00:00:00Z", "claim_by": "2026-12-25T00:00:00Z", "gpus": 64, "cap": 3.5, "posted_rate": 3.19, "forward": "flat"},
+   "outputs": {"quantity_gpu_hours": 10752.0, "f_avg": 3.19, "lead_days": 3.0, "t_claim_years": 0.033904109589041095, "p_itm": 0.14783141382270418, "p_unclaimed": 0.8891264396329719, "option_leg": 0.028944852324653072, "reservation_leg": 0.5448106180768563, "cost": 0.5737554704015093, "gross": 0.7425070793431299, "fee_total_micro": 7983436118, "platform_fee_micro": 1197515418, "supplier_fee_micro": 6785920700, "option_share": 0.05044806336120457, "break_even": 4.24250707934313, "intrinsic": 0.0, "in_the_money": false, "implied_flat_vol": 3.6900274603133507, "delta": 0.17169018546308992, "vega": 0.13758338278321863}},
+  {"name": "H_fixed_strike_itm",
+   "inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-28T00:00:00Z", "window_end": "2027-01-04T00:00:00Z", "claim_by": "2026-12-21T00:00:00Z", "gpus": 64, "cap": 3.0, "posted_rate": 3.19, "forward": "flat"},
+   "outputs": {"quantity_gpu_hours": 10752.0, "f_avg": 3.19, "lead_days": 7.0, "t_claim_years": 0.022945205479452054, "p_itm": 0.7741209006579404, "p_unclaimed": 0.41940932450654467, "option_leg": 0.21898615735437693, "reservation_leg": 0.11547408626951519, "cost": 0.33446024362389215, "gross": 0.43283090351327225, "fee_total_micro": 4653797875, "platform_fee_micro": 698069681, "supplier_fee_micro": 3955728194, "option_share": 0.6547449555787314, "break_even": 3.4328309035132722, "intrinsic": 0.18999999999999995, "in_the_money": true, "implied_flat_vol": 1.7656103588164296, "delta": 0.7959258977885875, "vega": 0.13273891734778415}}
+ ],
+ "fixed_quote": {"inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-28T00:00:00Z", "window_end": "2027-01-04T00:00:00Z", "gpus": 64, "posted_rate": 3.19, "forward": "flat", "forward_margin": 0.03, "deposit_rate": 0.1}, "outputs": {"quantity_gpu_hours": 10752.0, "f_avg": 3.19, "fixed_rate_micro": 3290000, "deposit_micro": 3537408000}},
+ "floor_indicative": {"inputs": {"as_of": "2026-12-12T15:00:00Z", "window_start": "2026-12-28T00:00:00Z", "window_end": "2027-01-04T00:00:00Z", "floor": 2.9, "posted_rate": 3.19, "forward": "flat"}, "outputs": {"per_hour": 0.039902472800891806}}
+}
