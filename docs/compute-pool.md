@@ -46,7 +46,7 @@ If a stop call fails, the lease still ends. A buyer stop shows `stopped`, and a 
 There are two implementations.
 
 - `simulated` (`lib/compute/simulated.mjs`) is in memory and used for tests and the sample consoles. A run reports `running` on its first status check, gets a random 32-character hex SSH user like dstack's upstream id, and stops itself after its maximum duration.
-- `dstack` (`lib/compute/dstack.mjs`) talks to a dstack server over its HTTP API. Its request and response shapes were read from dstack's docs and source. It has been tested only against a local stand-in server in `tests/compute-dstack.test.mjs`, never against a live dstack server.
+- `dstack` (`lib/compute/dstack.mjs`) talks to a dstack server over its HTTP API. Its request and response shapes were read from dstack's docs and source. The automated tests use a local stand-in server in `tests/compute-dstack.test.mjs`. Health, submit, status, stop and the answers for a missing run were also run by hand against a real dstack 0.22.11 server with no machines attached, and all matched. A run that reaches `running`, and the SSH proxy details that come with it, have not been seen against a real server yet. That needs a machine in a fleet and the proxy deployed.
 
 Companies can also drive their leases from their own systems through the developer API, described in `docs/compute-api.md`.
 
