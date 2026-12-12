@@ -11,8 +11,10 @@ const LENDER = 'credit@meridian.example';
 const PROVIDER = 'ops@northwind.example';
 const ADMIN = 'admin@dodona.markets';
 const card = { number: '4242424242424242', expMonth: 12, expYear: 2030, cvc: '123', name: 'Sam Sample' };
+// a well-formed ed25519 public key (32 zero bytes); it is only parsed, never used to connect
+const SSH_KEY = `ssh-ed25519 ${Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32)]).toString('base64')} sam@laptop`;
 
-const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit'];
+const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/compute', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit'];
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const ALLOWED_CLASS = /(?:^|-)(?:tag|pill|badge|banner)(?:-|$)|^c-demo$|^c-strip$|^p-clock/;
 
@@ -96,7 +98,7 @@ test('signed-in pages for the seeded buyer, lender, provider and admin read as t
   const buyer = await f.as(BUYER);
   const [first] = (await buyer.get('/api/orders')).data.orders;
   const pages = [
-    [buyer, ['/dashboard', '/offers', '/orders', '/checkout', `/orders/${first.ref}`]],
+    [buyer, ['/dashboard', '/offers', '/orders', '/checkout', `/orders/${first.ref}`, '/compute']],
     [await f.as(LENDER), ['/dashboard']],
     [await f.as(PROVIDER), ['/provider', '/docs/neocloud-api']],
     [await f.as(ADMIN), ['/admin']],
@@ -115,7 +117,10 @@ test('API answers a user reads carry no banned words: portfolio, orders, emails,
   const buyer = await f.as(BUYER);
   const listedRef = await buyAndList(buyer);
   const refs = [...(await buyer.get('/api/orders')).data.orders.map(o => o.ref), listedRef];
-  const reads = [[buyer, '/api/portfolio'], [buyer, '/api/emails'], [buyer, '/api/statements'], [buyer, '/api/integration/events'], ...refs.map(ref => [buyer, `/api/orders/${ref}`])];
+  await buyer.post('/api/compute/key', { publicKey: SSH_KEY });
+  const { lease } = (await buyer.post('/api/compute/leases', { classKey: 'rtx5090-32', hours: 1, card })).data;
+  assert.equal((await buyer.post(`/api/compute/leases/${lease.ref}/start`)).status, 200);
+  const reads = [[buyer, '/api/portfolio'], [buyer, '/api/emails'], [buyer, '/api/statements'], [buyer, '/api/integration/events'], [buyer, '/api/compute'], [buyer, '/api/compute/quote?classKey=rtx5090-32&hours=2'], ...refs.map(ref => [buyer, `/api/orders/${ref}`])];
   const provider = await f.as(PROVIDER);
   for (const path of ['/api/provider/orders', '/api/provider/overview', '/api/provider/settlements', '/api/provider/payouts', '/api/provider/events', '/api/emails']) reads.push([provider, path]);
   reads.push([await f.as(LENDER), '/api/portfolio']);
@@ -147,7 +152,8 @@ test('tour steps only mention the demo in the demo-clock steps', () => {
 const PROSE_TAGS = /<(p|h[1-3]|li|figcaption|dd|summary)\b[^>]*>([\s\S]*?)<\/\1>/gi;
 const NOT_PROSE = [/\b\d{1,2}:\d{2}\b/g, /\b[a-z][\w+.-]*:\/\/\S+/gi];
 const CLIENT_SOURCES = ['dashboard.js', 'dashboard-view.js', 'dashboard-platform.js', 'dashboard-charts.js', 'provider.js', 'provider-view.js', 'admin.js', 'admin-view.js',
-  'platform-shell.js', 'platform-checkout.js', 'order.js', 'orders.js', 'offers.js', 'sign-in.js', 'checkout.js', 'market.js', 'lib/portfolio.mjs', 'lib/outbox.mjs', 'lib/orders.mjs'];
+  'platform-shell.js', 'platform-checkout.js', 'order.js', 'orders.js', 'offers.js', 'sign-in.js', 'checkout.js', 'market.js', 'lib/portfolio.mjs', 'lib/outbox.mjs', 'lib/orders.mjs',
+  'compute.js', 'compute-keys.js', 'lib/compute/api.mjs', 'lib/compute/api-keys.mjs', 'lib/compute/api-openapi.mjs', 'lib/compute/leases.mjs', 'lib/compute/classes.mjs', 'lib/compute/keys.mjs', 'lib/compute/routes.mjs', 'lib/compute/payment.mjs', 'lib/compute/dstack.mjs'];
 
 const proseColon = text => NOT_PROSE.reduce((t, pattern) => t.replace(pattern, ''), text).match(/\S{0,40}:\s\S{0,40}/)?.[0];
 
@@ -181,7 +187,7 @@ test('prose on every served page uses no colon to introduce an explanation or a 
   const f = await setup(t);
   const buyer = await f.as(BUYER);
   const [first] = (await buyer.get('/api/orders')).data.orders;
-  const reads = [...SIGNED_OUT_PAGES.map(path => [f.anonymous, path]), ...['/dashboard', '/offers', '/orders', '/checkout', `/orders/${first.ref}`].map(path => [buyer, path]),
+  const reads = [...SIGNED_OUT_PAGES.map(path => [f.anonymous, path]), ...['/dashboard', '/offers', '/orders', '/checkout', `/orders/${first.ref}`, '/compute'].map(path => [buyer, path]),
     [await f.as(LENDER), '/dashboard'], [await f.as(PROVIDER), '/provider'], [await f.as(ADMIN), '/admin']];
   const pairs = [];
   for (const [client, path] of reads) {

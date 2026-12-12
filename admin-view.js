@@ -15,6 +15,7 @@ const STATUS_LOOK = {
   pending_payment: ['credit-card', 'warning'], paid: ['circle-check', 'info'], reserving: ['clock', 'info'], reserved: ['check', 'info'],
   delivering: ['activity', 'success'], settled: ['circle-check', 'neutral'], cancelled: ['circle-x', 'neutral'], declined: ['circle-x', 'error'],
   scheduled: ['clock', 'info'], succeeded: ['circle-check', 'success'], failed: ['circle-x', 'error'],
+  ready: ['circle-check', 'info'], starting: ['clock', 'info'], running: ['activity', 'success'], stopped: ['clock', 'neutral'], expired: ['circle-check', 'neutral'],
 };
 const ROLE_TEXT = { buyer: 'Buyer', lender: 'Lender', provider: 'Provider', admin: 'Admin' };
 const KIND_TEXT = { cap: 'Cap', call: 'Cap', floor: 'Floor', put: 'Floor', lock: 'Lock' };
@@ -191,6 +192,52 @@ export function neocloudBlock(n, orders = []) {
     desc: `${n.ownerEmail ? `Provider login ${n.ownerEmail}` : 'Supplies offers, no login'} · ${(n.regions || []).join(', ') || 'no regions'} · auto-confirm ${n.autoConfirm === false ? 'off' : 'on'}`,
     body: `${tally}<h3 class="a-sub">Capacity now</h3>${capacityTable(n)}<h3 class="a-sub">Contracts</h3>${table(`${n.name} contracts`, ['Order', 'Account', 'Status', 'Contract', 'Window', ['Strike'], ['Premium']], rows, 'No contracts on this neocloud yet.')}`,
   });
+}
+
+// Compute pool: one form per class row (the inputs join it through their form attribute), the leases with internal fields, and the backend.
+export const COMPUTE_CLASS_HEADS = ['Class', 'GPU', ['Price per hour'], ['Slots'], ['In use'], 'On sale', 'Save'];
+export function computeClassRows(classes) {
+  return classes.map(c => {
+    const form = `a-cc-${String(c.key).replace(/[^a-z0-9-]/g, '')}`;
+    return `<tr><th scope="row"><span class="d-mono">${esc(c.key)}</span><span class="d-sub">${esc(c.label)}</span></th><td>${esc(c.gpuCount)} × ${esc(c.gpuModel)} · ${esc(c.vramGb)} GB</td>
+    <td class="r"><label class="visually-hidden" for="${form}-price">Price per hour for ${esc(c.key)}</label><input class="a-num" id="${form}-price" name="hourlyPrice" form="${form}" type="number" min="0.01" step="0.01" value="${esc(c.hourlyPrice)}"></td>
+    <td class="r"><label class="visually-hidden" for="${form}-slots">Slots for ${esc(c.key)}</label><input class="a-num" id="${form}-slots" name="slots" form="${form}" type="number" min="0" step="1" value="${esc(c.slots)}"></td>
+    <td class="r d-num">${esc(c.inUse)}</td>
+    <td><label class="a-check"><input name="enabled" form="${form}" type="checkbox"${c.enabled ? ' checked' : ''}><span>On sale</span></label></td>
+    <td><form class="a-cc-form" id="${form}" data-key="${esc(c.key)}" novalidate><button type="submit" class="btn btn-sm">${icon('check')}<span>Save</span></button></form></td></tr>`;
+  });
+}
+
+export const COMPUTE_LEASE_HEADS = ['Lease', 'Account', 'Class', 'Status', ['Time left'], ['Paid'], 'Backend', 'Run', 'SSH target', 'Last checked'];
+const hoursLeft = seconds => `${(Math.max(0, seconds) / 3600).toFixed(1)} h`;
+export function computeLeaseRows(leases) {
+  return leases.map(l => `<tr><th scope="row"><span class="d-mono">${esc(l.ref)}</span></th>${accountCell(l)}<td>${esc(l.label)}</td>
+    <td>${statusPill(l.status)}${l.stopPending ? pill('triangle-alert', 'error', 'Stop owed') : ''}</td>
+    <td class="r d-num">${esc(hoursLeft(l.secondsLeft))} of ${esc(l.hours)} h</td><td class="r d-num">${money(l.totalPaid)}</td>
+    <td>${esc(l.backend === 'sample' ? 'Sample' : 'Main')}</td>
+    <td class="d-mono">${esc(l.runRef || '—')}${l.attempts ? `<span class="d-sub">start ${esc(l.attempts)}</span>` : ''}</td>
+    <td class="d-mono">${l.sshTarget ? esc(`${l.sshTarget.user}@${l.sshTarget.host}:${l.sshTarget.port}`) : '—'}</td><td>${esc(stamp(l.lastCheckedAt))}</td></tr>`);
+}
+
+// Invite list for a real backend: who may buy and start, plus a form to add an account by email.
+export function computeAccessBody(access) {
+  const note = access.inviteOnly
+    ? 'The main backend hands out real machines, so only these accounts may buy and start. Sample accounts always use the in-memory backend.'
+    : 'The main backend is in memory, so every account may buy and start. This list takes effect once a real backend is configured.';
+  const rows = access.accounts.map(a => `<li><span><b>${esc(a.company)}</b><span class="d-sub">${esc(a.email)}</span></span>
+    <button type="button" class="btn btn-sm" data-act="access-remove" data-email="${esc(a.email)}">${icon('x')}<span>Remove access</span></button></li>`).join('');
+  return `<div class="c-ctr-b"><p class="fine">${esc(note)}</p>
+    <ul class="a-access">${rows || '<li class="d-muted">No accounts have access yet.</li>'}</ul>
+    <form class="a-access-form" id="a-ca-form" novalidate>
+      <div class="field"><label for="a-ca-email">Account email</label><input id="a-ca-email" name="email" type="email" autocomplete="off" placeholder="name@company.com"></div>
+      <div class="a-form-acts"><button type="submit" class="btn btn-primary">${icon('check')}<span>Give access</span></button></div>
+    </form>
+    <p class="fine a-form-msg" id="a-ca-msg" role="status" hidden></p></div>`;
+}
+
+export function computeBackendCard(b) {
+  const state = b.ok ? pill('circle-check', 'success', `Answering · ${b.kind}`) : pill('circle-x', 'error', `Not answering · ${b.kind}`);
+  return `<dl class="d-kv"><div><dt>Backend</dt><dd>${state}</dd></div>${b.detail ? `<div><dt>Last error</dt><dd>${esc(b.detail)}</dd></div>` : ''}</dl>`;
 }
 
 export const PAYMENT_HEADS = ['Time', 'Order', ['Amount'], 'Status', 'Card'];

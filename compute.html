@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Compute · Console — Dodona</title>
+  <meta name="description" content="Rent GPU time from one pool, start a machine and connect over SSH.">
+  <meta name="robots" content="noindex">
+  <!-- CANONICAL -->
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/platform.css">
+  <link rel="stylesheet" href="/tour.css">
+  <link rel="modulepreload" href="/tour.js">
+  <link rel="modulepreload" href="/tour-steps.js">
+  <script type="module" src="/compute.js"></script>
+  <script type="module" src="/activity.js"></script>
+</head>
+<body class="d-body">
+  <!-- P_SPRITE -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <!-- P_TOP -->
+  <div class="d-app">
+    <!-- P_RAIL -->
+    <main id="main" class="d-main">
+      <section class="c-ctr p-gate" id="p-gate" aria-labelledby="p-gate-h" hidden>
+        <p class="eyebrow">Dodona</p>
+        <h1 id="p-gate-h">Sign in to rent GPU time</h1>
+        <p>Buy hours from the GPU pool, then start a machine and connect over SSH.</p>
+        <div class="d-signin-acts"><a class="btn btn-primary" href="/sign-in">Sign in</a><a class="btn" href="/sign-in#create">Create an account</a></div>
+      </section>
+
+      <div class="p-content" id="p-content">
+        <header class="c-page-head">
+          <nav class="c-crumbs" aria-label="Breadcrumb"><a href="/dashboard#overview">Console</a><span aria-hidden="true">/</span><span aria-current="page">Compute</span></nav>
+          <div class="c-page-row">
+            <div class="c-page-title">
+              <h1>Compute</h1>
+              <p>Buy GPU hours from one pool, start a machine when you need it and connect over SSH. Stop early and the time you did not use stays on the lease.</p>
+            </div>
+          </div>
+        </header>
+
+        <p class="visually-hidden" id="cp-live" role="status" aria-live="polite"></p>
+        <p class="p-err" id="cp-load-err" role="alert"></p>
+
+        <section class="c-ctr" aria-labelledby="cp-pool-h">
+          <div class="c-ctr-h"><div><h2 id="cp-pool-h">GPU pool</h2><p>Each class is one machine shape. Free shows how many can start right now.</p></div></div>
+          <div class="d-scroll">
+            <table class="d-table p-pool">
+              <caption class="visually-hidden">GPU classes in the pool</caption>
+              <thead><tr><th scope="col">GPU</th><th scope="col" class="r">Price per hour</th><th scope="col" class="r">Free now</th></tr></thead>
+              <tbody id="cp-pool"><tr><td colspan="3" class="d-muted">The pool loads with JavaScript.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="p-detail">
+          <div class="c-stack">
+            <section class="c-ctr" aria-labelledby="cp-leases-h">
+              <div class="c-ctr-h"><div><h2 id="cp-leases-h">Your compute <span class="c-count" id="cp-count"></span></h2><p>Start a lease to get a machine. Time counts only while it runs.</p></div></div>
+              <ul class="p-leases" id="cp-leases"><li class="d-muted">Your leases load with JavaScript.</li></ul>
+            </section>
+
+            <section class="c-ctr" aria-labelledby="cp-key-h">
+              <div class="c-ctr-h"><div><h2 id="cp-key-h">Your SSH key</h2><p>Machines accept this public key. Saving a new one replaces it for the next start.</p></div></div>
+              <form class="p-form" id="cp-key-form" method="post" action="/compute" novalidate>
+                <p class="p-ok" id="cp-key-saved" hidden></p>
+                <div class="field"><label for="cp-key">Public key</label><textarea id="cp-key" rows="3" maxlength="4096" spellcheck="false" autocomplete="off" aria-describedby="cp-key-hint" placeholder="ssh-ed25519 AAAA… you@laptop"></textarea><span class="p-hint" id="cp-key-hint">Paste the one line from a file such as ~/.ssh/id_ed25519.pub. The comment at the end is not kept.</span></div>
+                <p class="p-err" id="cp-key-err" role="alert"></p>
+                <div><button type="submit" class="btn btn-primary" id="cp-key-save"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-key"/></svg><span>Save key</span></button></div>
+              </form>
+            </section>
+          </div>
+
+          <section class="c-ctr" aria-labelledby="cp-buy-h">
+            <div class="c-ctr-h"><div><h2 id="cp-buy-h">Buy GPU time</h2><p>Pick a class and how many hours. The card number is never stored; only the brand and last four digits are kept.</p></div></div>
+            <p class="p-none p-invite" id="cp-invite" hidden>Buying GPU time is invite-only for now while payments are being set up. <a href="/contact">Ask us</a> to turn it on for your account.</p>
+            <form class="p-form" id="cp-buy-form" method="post" action="/compute" novalidate autocomplete="on">
+              <div class="p-row">
+                <div class="field"><label for="cp-class">GPU class</label><select id="cp-class"></select></div>
+                <div class="field"><label for="cp-hours">Hours</label><input id="cp-hours" type="number" inputmode="numeric" min="1" max="72" step="1" value="1" required aria-describedby="cp-hours-hint"><span class="p-hint" id="cp-hours-hint">From 1 to 72 hours.</span></div>
+              </div>
+              <dl class="p-lines" id="cp-quote" aria-live="polite"></dl>
+              <div class="field"><label for="cp-name">Name on card</label><input id="cp-name" type="text" autocomplete="cc-name" required maxlength="80"></div>
+              <div class="p-card-row">
+                <div class="field"><label for="cp-number">Card number</label><input id="cp-number" type="text" inputmode="numeric" autocomplete="cc-number" required maxlength="23" spellcheck="false" placeholder="4242 4242 4242 4242"></div>
+                <div class="field"><label for="cp-exp">Expiry (MM/YY)</label><input id="cp-exp" type="text" inputmode="numeric" autocomplete="cc-exp" required maxlength="7" placeholder="12/29"></div>
+                <div class="field"><label for="cp-cvc">CVC</label><input id="cp-cvc" type="password" inputmode="numeric" autocomplete="cc-csc" required maxlength="4" placeholder="123"></div>
+              </div>
+              <aside class="p-help" aria-labelledby="cp-help-h" data-tour="test-cards">
+                <h3 id="cp-help-h"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-info"/></svg>Test cards</h3>
+                <ul>
+                  <li><code>4242 4242 4242 4242</code><span>succeeds</span></li>
+                  <li><code>4000 0000 0000 0002</code><span>declined</span></li>
+                  <li><code>4000 0000 0000 9995</code><span>insufficient funds</span></li>
+                </ul>
+                <p class="fine">Any future expiry and any three-digit CVC.</p>
+              </aside>
+              <p class="p-err" id="cp-buy-err" role="alert"></p>
+              <button type="submit" class="btn btn-primary p-pay" id="cp-pay"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg><span id="cp-pay-lbl">Pay</span></button>
+            </form>
+          </section>
+        </div>
+
+        <section class="c-ctr" aria-labelledby="cp-api-h">
+          <div class="c-ctr-h"><div><h2 id="cp-api-h">API keys <span class="c-count" id="cp-api-count"></span></h2><p>An API key lets your own systems list, start and stop your leases. It is not your SSH key, which only opens a running machine.</p></div></div>
+          <div class="p-api">
+            <div class="c-stack">
+              <form class="p-form" id="cp-api-form" method="post" action="/compute" novalidate>
+                <div class="field"><label for="cp-api-name">API key name</label><input id="cp-api-name" type="text" maxlength="60" autocomplete="off" placeholder="Build server" aria-describedby="cp-api-hint"><span class="p-hint" id="cp-api-hint">A name helps you tell keys apart. You can have five at once.</span></div>
+                <p class="p-err" id="cp-api-err" role="alert"></p>
+                <div><button type="submit" class="btn btn-primary" id="cp-api-create"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>Create API key</span></button></div>
+              </form>
+              <div class="p-newkey" id="cp-api-new" hidden></div>
+              <ul class="p-leases p-apikeys" id="cp-api-keys"><li class="d-muted">Your API keys load with JavaScript.</li></ul>
+            </div>
+            <div class="p-use">
+              <h3 id="cp-use-h">Use the API</h3>
+              <p>Send the key as a bearer token from your own servers. These three calls list your leases, start one and read it back. The full reference is the OpenAPI document at /v1/openapi.json.</p>
+              <pre class="p-curl" tabindex="0" aria-label="Example calls"><code id="cp-curl">curl -H "Authorization: Bearer $DODONA_API_KEY" /v1/leases</code></pre>
+              <button type="button" class="btn btn-sm" id="cp-curl-copy"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg><span>Copy the example</span></button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <!-- P_FOOTER -->
+</body>
+</html>
