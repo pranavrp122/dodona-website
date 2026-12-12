@@ -70,7 +70,7 @@ Names only. Set them in the server's environment, never in code.
 
 ## Fees and payment (placeholders)
 
-All fee rules live in `lib/compute/fees.mjs`. `quoteLease({ hourlyPrice, hours })` returns the compute total, a platform fee of `PLATFORM_FEE_SHARE` on top of it, a processing fee grossed up so the processor's cut leaves the subtotal intact, and the total. The real fee design will replace this one file.
+All fee rules live in `lib/compute/fees.mjs`. `quoteLease({ hourlyPrice, hours })` returns the compute total, a processing fee grossed up so the processor's cut leaves the compute total intact, and the buyer's total (compute plus processing). Following decision D6, Dodona's share is not added on top: `platformFee` is `delivered_fee_rate` (1%, from `lib/booking/config.mjs`) of the compute total, taken from the supplier side, with `supplierProceeds` the rest. It is stored on the lease row as `platform_fee` and shown in the admin lease table. The processing line is still a placeholder.
 
 Taking payment goes through one function, `chargeLease` in `lib/compute/payment.mjs`. Today it runs the existing test-card check and keeps only the card brand and last four digits. A Stripe test-mode charge can replace it without touching the lease code.
 

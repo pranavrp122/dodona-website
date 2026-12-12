@@ -197,7 +197,18 @@ export const normalizeContracts = data => (Array.isArray(data?.contracts) ? data
 
 export function normalizeSettings(data = {}) {
   const n = data.neocloud ?? data.settings ?? data;
-  return { autoConfirm: n.autoConfirm, webhookUrl: n.webhookUrl ?? '', apiKeyLast4: n.apiKeyLast4 ?? n.apiKeyPreview ?? null, company: data.company ?? null, name: n.name ?? null };
+  return { autoConfirm: n.autoConfirm, webhookUrl: n.webhookUrl ?? '', apiKeys: Array.isArray(data.apiKeys) ? data.apiKeys : [], company: data.company ?? null, name: n.name ?? null };
+}
+
+const KEY_KIND_TEXT = { secret: 'Secret', publishable: 'Publishable' };
+
+// Supplier API keys: kind, test or live, prefix and last four, and a revoke that needs a second click.
+export function apiKeyRows(keys) {
+  if (!keys.length) return '<li class="d-muted">No API keys yet.</li>';
+  return keys.map(k => {
+    const button = `<button type="button" class="btn btn-sm" data-act="revoke-key" data-ref="${escapeHtml(k.id)}" aria-label="Revoke the API key ${escapeHtml(k.name)}">${icon('circle-x')}<span>Revoke</span></button>`;
+    return `<li class="p-lease"><div class="p-lease-h"><div><b>${escapeHtml(k.name)}</b><span class="d-sub">${escapeHtml(`${KEY_KIND_TEXT[k.kind] || k.kind}, ${k.mode}`)} · <span class="d-mono">${escapeHtml(k.prefix)}…${escapeHtml(k.last4)}</span></span></div><div class="p-lease-acts">${button}</div></div></li>`;
+  }).join('');
 }
 
 // Provider side: a sold cap keeps its premium and gives up anything above the strike; a bought floor pays its premium and receives the shortfall below the strike.

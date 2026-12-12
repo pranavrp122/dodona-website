@@ -1,6 +1,6 @@
 # Dodona pricing, model v1 (`capstrip-ou-jump-v1`)
 
-This is how the demo prices a price cap on a block of GPU-hours. It replaces `black76-asian-v0`, described in `pricing-v0.md`. It is a demo method, not an offer or advice.
+This is how the demo prices a price cap on a block of GPU-hours. It replaces the v0 model described in `pricing-v0.md`. It is a demo method, not an offer or advice.
 
 **Every parameter marked placeholder below is uncalibrated.** Until suppliers give real posted-rate and lapse histories, the fees it produces are illustrations, and the reservation charge, which is usually the larger part of the fee, rests on three placeholder numbers.
 
@@ -103,6 +103,12 @@ Defaults live in `lib/booking/config.mjs`, each with its source. **Placeholder m
 | Flags | `INDEX_DISPLAY_LICENSED`, `FLOOR_BOOKABLE`, `RESALE_BOARD_ENABLED` | false | |
 | | `ALLOW_INDIVIDUAL_BUYERS` | true | |
 | | `FEE_PLAN` | `take_rate` | |
+
+## Where quotes come from
+
+Every quote on the site goes through one service, `lib/booking/quotes.mjs`: `GET /api/quote`, the offer board, orders from an offer or a custom request, and the MCP tools `quote_cap` and `quote_demo_reservation`. It reads the supplier's latest posted rate (refusing with `RATE_STALE` when it is more than `max_rate_age_hours` old), the supplier's manual forward curve if it has one (otherwise the forward is flat at the posted rate), and the parameter rows in effect, runs the engine, and stores the quote with its full input and output in the `quotes` table. A stored quote can be read back and replayed to a byte-identical result. A public quote with no named supplier uses the stand-in supplier for that GPU model and region. The console prices at each account's own clock; the public calculator, the API and agents price at real time.
+
+When the pricing service does not answer, the home calculator prices in the browser with the same engine and the same input builder (`lib/booking/quote-terms.mjs`), on the stand-in's sample posted rate and the defaults below, and labels the result indicative. The standalone preview does the same offline.
 
 ## Checks
 

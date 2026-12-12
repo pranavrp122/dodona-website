@@ -168,10 +168,7 @@ function renderIntegration() {
   count('p-ev-count', state.events.length);
   const url = $('p-hook-url');
   if (document.activeElement !== url) url.value = state.settings.webhookUrl || '';
-  const preview = state.settings.apiKeyLast4;
-  $('p-key-state').textContent = preview
-    ? `A key ending ${String(preview).slice(-4)} is active. It is shown once, when it is created; regenerate to get a new one.`
-    : 'No key has been created yet. Regenerate to create one; it is shown once.';
+  fill('p-keys', v.apiKeyRows(state.settings.apiKeys || []));
 }
 
 function renderSettings() {
@@ -238,16 +235,30 @@ async function onDecision(button) {
   });
 }
 
+async function reloadKeys() {
+  const settings = await settled(api('/api/provider/settings'));
+  if (settings) { state.settings = v.normalizeSettings(settings); renderIntegration(); }
+}
+
 async function onApiKey(button) {
-  if (!armed(button, 'Click again to replace')) return;
   await busy(button, async () => {
-    const data = await api('/api/provider/api-key', { method: 'POST', body: {} });
+    const kind = $('p-key-kind').value === 'publishable' ? 'publishable' : 'secret';
+    const data = await api('/api/provider/api-keys', { method: 'POST', body: { name: kind === 'publishable' ? 'Publishable key from the console' : 'Secret key from the console', kind } });
     const box = $('p-key-once');
-    box.innerHTML = `<div class="p-apikey"><span class="eyebrow">New key, shown once</span><code>${esc(data.apiKey ?? data.key ?? '')}</code><span class="fine">Copy it now. The old key stopped working.</span></div>`;
+    box.innerHTML = `<div class="p-apikey"><span class="eyebrow">New key, shown once</span><code>${esc(data.secret ?? '')}</code><span class="fine">Copy it now. It will not be shown again.</span></div>`;
     box.hidden = false;
     toast('New API key created. It is shown once.');
-    const settings = await settled(api('/api/provider/settings'));
-    if (settings) { state.settings = v.normalizeSettings(settings); renderIntegration(); }
+    await reloadKeys();
+  });
+}
+
+async function onRevokeKey(button) {
+  if (!armed(button, 'Click again to revoke')) return;
+  await busy(button, async () => {
+    await api(`/api/provider/api-keys/${encodeURIComponent(button.dataset.ref)}/revoke`, { method: 'POST', body: {} });
+    $('p-key-once').hidden = true;
+    toast('API key revoked. Programs using it stop working at once.');
+    await reloadKeys();
   });
 }
 
@@ -274,6 +285,7 @@ async function onClick(event) {
   const act = target.dataset.act;
   if (act === 'confirm' || act === 'decline') return onDecision(target);
   if (act === 'api-key') return onApiKey(target);
+  if (act === 'revoke-key') return onRevokeKey(target);
   if (act === 'csv') return downloadCsv();
   if (act === 'all-events') { state.showAllEvents = true; return renderIntegration(); }
   if (act === 'refresh') return busy(target, loadAll);

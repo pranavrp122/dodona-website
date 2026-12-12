@@ -2,13 +2,15 @@
 
 The compute API lets a company drive its GPU leases from its own systems. It can list GPU types, read leases, and start or stop a machine. Buying hours still happens in the dashboard, because the payment rules are being designed separately.
 
-The handler lives in `lib/compute/api.mjs`. The OpenAPI 3.1 document is served at `/v1/openapi.json` and is built from the same route list, so it matches what the server serves.
+The lease endpoints live in `lib/compute/api.mjs`. They share one `/v1` dispatcher, key module, error shape and idempotency store with the supplier endpoints (`lib/api/`, documented in `docs/provider-api.md`). The OpenAPI 3.1 document is served at `/v1/openapi.json` and is built from the same route table, so it matches what the server serves.
 
 The examples below use two shell variables. `DODONA_URL` is the site origin, such as the address of your Dodona console. `DODONA_API_KEY` is your key.
 
 ## Authentication
 
-Create an API key on the Compute page of the console, under "API keys". The key starts with `dod_sk_` and is shown once. Only a SHA-256 hash of it is stored, so a lost key cannot be recovered. Revoke it and make a new one instead. An account can have five active keys. A key keeps working after you sign out of the console and after a password change. It stops only when you revoke it, so revoke a key you think has leaked.
+Create an API key on the Compute page of the console, under "API keys". The key starts with `sk_test_` and is shown once. Only a SHA-256 hash of it is stored, so a lost key cannot be recovered. Revoke it and make a new one instead. An account can have five active keys. A key keeps working after you sign out of the console and after a password change. It stops only when you revoke it, so revoke a key you think has leaked.
+
+Live keys (`sk_live_`) cannot be issued while the platform runs on sample data; asking for one is refused with `LIVE_KEYS_UNAVAILABLE`.
 
 Send the key as a bearer token on every call.
 
@@ -31,7 +33,7 @@ curl -H "Authorization: Bearer $DODONA_API_KEY" "$DODONA_URL/v1/account"
 ```
 
 ```json
-{ "object": "account", "company": "Sample Labs", "key": { "name": "Build server", "prefix": "dod_sk_7Hq2X", "last4": "k9Pz" } }
+{ "object": "account", "company": "Sample Labs", "supplier_id": null, "key": { "name": "Build server", "kind": "secret", "mode": "test", "prefix": "sk_test_7Hq2X", "last4": "k9Pz" } }
 ```
 
 ### GET /v1/gpu_types
@@ -88,7 +90,7 @@ curl -X POST -H "Authorization: Bearer $DODONA_API_KEY" -H "Idempotency-Key: sta
 Stops the machine early. The unused time stays on the lease, and you can start it again later. The answer is the lease.
 
 ```sh
-curl -X POST -H "Authorization: Bearer $DODONA_API_KEY" "$DODONA_URL/v1/leases/CMP-KMRTQX/stop"
+curl -X POST -H "Authorization: Bearer $DODONA_API_KEY" -H "Idempotency-Key: stop-CMP-KMRTQX-1" "$DODONA_URL/v1/leases/CMP-KMRTQX/stop"
 ```
 
 ### GET /v1/openapi.json
@@ -97,32 +99,33 @@ The OpenAPI document. It needs no key.
 
 ## Errors
 
-Errors share one shape.
+Errors share one shape. `code` is UPPER_SNAKE, `param` names the field the error concerns or is null, and the `Request-Id` header identifies the call.
 
 ```json
-{ "error": { "type": "invalid_request_error", "code": "invalid_state", "message": "This lease is running, so it cannot be started.", "request_id": "req_4f0c…" } }
+{ "error": { "code": "INVALID_STATE", "message": "This lease is running, so it cannot be started.", "param": null } }
 ```
 
-| Status | Type | Codes | When |
-| --- | --- | --- | --- |
-| 400 | `invalid_request_error` | `parameter_invalid`, `resource_missing`, `idempotency_key_invalid` | Bad input |
-| 401 | `authentication_error` | `missing_api_key`, `invalid_api_key` | No key, a malformed header, an unknown key or a revoked key |
-| 403 | `authentication_error` | `account_not_allowed` | The key's account cannot use the API |
-| 403 | `invalid_request_error` | `invite_only` | Starting needs an invitation for this account while payments are being set up |
-| 404 | `invalid_request_error` | `resource_missing` | No such lease or endpoint on this account |
-| 409 | `invalid_request_error` | `invalid_state`, `ssh_key_missing`, `idempotency_error` | Wrong state for the action, no SSH key saved, or an Idempotency-Key reused |
-| 429 | `rate_limit_error` | `rate_limited` | Too many requests. Wait for `Retry-After` seconds. |
-| 503 | `api_error` | `capacity_unavailable` | No machine of that type is free, or the pool cannot be reached |
+| Status | Codes | When |
+| --- | --- | --- |
+| 400 | `INVALID_REQUEST`, `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY`, `INVALID_JSON` | Bad input, such as `limit` or `starting_after`, or a POST without an Idempotency-Key |
+| 401 | `MISSING_API_KEY`, `INVALID_API_KEY` | No key, a malformed header, an unknown key or a revoked key |
+| 403 | `ACCOUNT_NOT_ALLOWED`, `PUBLISHABLE_KEY_NOT_ALLOWED` | The key cannot call this endpoint |
+| 403 | `INVITE_ONLY` | Starting needs an invitation for this account while payments are being set up |
+| 404 | `RESOURCE_MISSING` | No such lease or endpoint on this account |
+| 405 | `METHOD_NOT_ALLOWED` | The path exists with another method, see `Allow` |
+| 409 | `INVALID_STATE`, `SSH_KEY_MISSING`, `IDEMPOTENCY_CONFLICT` | Wrong state for the action, no SSH key saved, or an Idempotency-Key reused or still running |
+| 429 | `RATE_LIMITED` | Too many requests. Wait for `Retry-After` seconds. |
+| 503 | `POOL_UNAVAILABLE` | No machine of that type is free, or the pool cannot be reached |
 
-Quote the `request_id` when you ask for help with a call.
+Quote the `Request-Id` when you ask for help with a call.
 
 ## Idempotency
 
-`POST` calls accept an `Idempotency-Key` header of up to 255 characters. Send a new value for each action you mean, and the same value when you retry it.
+Every `POST` needs an `Idempotency-Key` header of up to 255 printable characters; without one the call is refused with `IDEMPOTENCY_KEY_REQUIRED` and nothing happens. Send a new value for each action you mean, and the same value when you retry it.
 
 - A retry with the same key, method and path returns the first answer, with `Idempotent-Replayed: true`, and does nothing again. That holds for error answers too.
-- The same key on a different method or path returns 409 `idempotency_error`.
-- While the first call is still running, a duplicate also gets 409 `idempotency_error`. Retry it a moment later. If the first call never got an answer (for example the server restarted mid-call), a retry after five minutes takes the key over and runs.
+- The same key on a different method or path returns 409 `IDEMPOTENCY_CONFLICT`.
+- While the first call is still running, a duplicate also gets 409 `IDEMPOTENCY_CONFLICT`. Retry it a moment later. If the first call never got an answer (for example the server restarted mid-call), a retry after five minutes takes the key over and runs.
 - Answers are kept for 24 hours. A 5xx answer is not kept, so you can retry it with the same key.
 
 ## Limits
@@ -131,8 +134,12 @@ Quote the `request_id` when you ask for help with a call.
 - 30 starts and 30 stops every ten minutes for each key, the same limits as the dashboard.
 - Going over returns 429 with a `Retry-After` header.
 
+## Pricing
+
+The buyer pays one price for a lease: the compute and a card processing line (still a placeholder). Dodona's share is 1% of the compute (`delivered_fee_rate`), taken from what the provider receives, not added to the buyer's total.
+
 ## Not there yet
 
 - Buying hours (use the dashboard).
-- Webhooks. Poll `GET /v1/leases/{id}` for status for now.
+- Webhooks for buyers. Poll `GET /v1/leases/{id}` for status for now; supplier webhooks are in `docs/provider-api.md`.
 - Client libraries.

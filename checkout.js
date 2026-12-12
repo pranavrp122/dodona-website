@@ -1,18 +1,26 @@
 // GPU checkout calculator for "How it works". Demo only: no payment, no booking, no server writes.
-// Prices come from GET /api/prices when it answers within 3 s; otherwise the embedded Ornn daily index is used.
-// Quotes come from GET /api/quote (pricing v0); if it fails, a local formula is shown as "indicative (offline)".
+// Quotes come from GET /api/quote (capstrip-ou-jump-v1 on the supplier's posted rate). When it does not answer, the same
+// engine prices the quote in this browser on the stand-in supplier's sample posted rate, labelled indicative.
+// The chart shows the index history from GET /api/prices when it answers; nothing is priced from it.
 // Each demo receipt is appended to sessionStorage.dodonaDemoBookings for the dashboard.
+import { offlineQuote } from "/lib/booking/offline-quote.mjs";
+import { standInFor } from "/lib/booking/stand-ins.mjs";
+import { CLAIM_PRESET_DAYS } from "/lib/booking/quote-terms.mjs";
+import { LIMITS } from "/lib/booking/config.mjs";
+import { formatDollars } from "/lib/money.mjs";
+
 (() => {
-const FALLBACK={"H100":[["2026-07-18",2.67],["2026-07-19",2.71],["2026-07-20",2.68],["2026-07-21",2.73],["2026-07-22",2.7],["2026-07-23",2.7],["2026-07-24",2.73],["2026-07-25",2.68],["2026-07-26",2.6],["2026-07-27",2.72],["2026-07-28",2.78],["2026-07-29",2.69],["2026-07-30",2.75],["2026-07-31",2.76],["2026-08-01",2.69],["2026-08-02",2.6],["2026-08-03",2.64],["2026-08-04",2.68],["2026-08-05",2.7],["2026-08-06",2.72],["2026-08-07",2.68],["2026-08-08",2.66],["2026-08-09",2.53],["2026-08-10",2.56],["2026-08-11",2.67],["2026-08-12",2.72],["2026-08-13",2.73],["2026-08-14",2.79],["2026-08-15",2.66],["2026-08-16",2.64],["2026-08-17",2.74],["2026-08-18",3.04],["2026-08-19",2.93],["2026-08-20",2.9],["2026-08-21",2.88],["2026-08-22",2.68],["2026-08-23",2.87],["2026-08-24",3],["2026-08-25",2.97],["2026-08-26",2.68],["2026-08-27",2.76],["2026-08-28",2.93],["2026-08-29",2.87],["2026-08-30",3.01],["2026-08-31",2.97],["2026-09-01",2.83],["2026-09-02",2.83],["2026-09-03",2.92],["2026-09-04",2.89],["2026-09-05",3.06],["2026-09-06",3.07],["2026-09-07",3.17],["2026-09-08",3.08],["2026-09-09",2.96],["2026-09-10",2.84],["2026-09-11",2.87],["2026-09-12",2.81],["2026-09-13",2.78],["2026-09-14",2.75],["2026-09-15",2.53],["2026-09-16",2.62],["2026-09-17",2.85],["2026-09-18",3.02],["2026-09-19",2.85],["2026-09-20",2.65],["2026-09-21",2.79],["2026-09-22",2.85],["2026-09-23",3.05],["2026-09-24",2.92],["2026-09-25",2.85],["2026-09-26",2.54],["2026-09-27",2.49],["2026-09-28",2.56],["2026-09-29",2.74],["2026-09-30",2.71],["2026-10-01",2.92],["2026-10-02",2.79],["2026-10-03",2.64],["2026-10-04",2.59],["2026-10-05",2.52],["2026-10-06",2.86],["2026-10-07",2.85],["2026-10-08",2.84],["2026-10-09",2.79],["2026-10-10",2.67],["2026-10-11",2.65],["2026-10-12",2.92],["2026-10-13",3.17],["2026-10-14",3.21],["2026-10-15",3.13],["2026-10-16",2.74],["2026-10-17",2.78]],"H200":[["2026-07-18",4.78],["2026-07-19",4.9],["2026-07-20",4.99],["2026-07-21",4.96],["2026-07-22",4.84],["2026-07-23",4.66],["2026-07-24",4.55],["2026-07-25",4.55],["2026-07-26",4.86],["2026-07-27",5.31],["2026-07-28",5],["2026-07-29",4.98],["2026-07-30",5.4],["2026-07-31",5.62],["2026-08-01",5.25],["2026-08-02",4.82],["2026-08-03",4.36],["2026-08-04",4.54],["2026-08-05",4.81],["2026-08-06",4.92],["2026-08-07",4.83],["2026-08-08",4.56],["2026-08-09",4.67],["2026-08-10",4.67],["2026-08-11",4.49],["2026-08-12",4.51],["2026-08-13",4.7],["2026-08-14",4.86],["2026-08-15",4.94],["2026-08-16",4.75],["2026-08-17",5],["2026-08-18",5.11],["2026-08-19",5.29],["2026-08-20",5.44],["2026-08-21",5.09],["2026-08-22",4.85],["2026-08-23",4.42],["2026-08-24",4.33],["2026-08-25",4.26],["2026-08-26",4.24],["2026-08-27",4.29],["2026-08-28",4.49],["2026-08-29",4.44],["2026-08-30",4.5],["2026-08-31",4.42],["2026-09-01",4.51],["2026-09-02",4.47],["2026-09-03",4.59],["2026-09-04",4.63],["2026-09-05",4.55],["2026-09-06",4.47],["2026-09-07",4.56],["2026-09-08",4.91],["2026-09-09",4.91],["2026-09-10",4.93],["2026-09-11",5.12],["2026-09-12",4.69],["2026-09-13",4.38],["2026-09-14",4.6],["2026-09-15",4.68],["2026-09-16",5.27],["2026-09-17",5.16],["2026-09-18",5.6],["2026-09-19",5.13],["2026-09-20",5.22],["2026-09-21",5.07],["2026-09-22",4.94],["2026-09-23",5.02],["2026-09-24",5.16],["2026-09-25",5.08],["2026-09-26",4.78],["2026-09-27",4.62],["2026-09-28",4.84],["2026-09-29",4.94],["2026-09-30",5.58],["2026-10-01",5.96],["2026-10-02",6.23],["2026-10-03",6.05],["2026-10-04",5.57],["2026-10-05",5.23],["2026-10-06",5.04],["2026-10-07",5.29],["2026-10-08",5.65],["2026-10-09",5.7],["2026-10-10",5.91],["2026-10-11",5.61],["2026-10-12",5.24],["2026-10-13",5.51],["2026-10-14",6.12],["2026-10-15",6.51],["2026-10-16",6.34],["2026-10-17",6.39]],"B200":[["2026-07-18",7.16],["2026-07-19",7.14],["2026-07-20",7.12],["2026-07-21",7.05],["2026-07-22",6.9],["2026-07-23",6.77],["2026-07-24",6.78],["2026-07-25",6.7],["2026-07-26",6.58],["2026-07-27",6.5],["2026-07-28",6.45],["2026-07-29",6.44],["2026-07-30",6.37],["2026-07-31",6.41],["2026-08-01",6.43],["2026-08-02",6.33],["2026-08-03",6.09],["2026-08-04",5.96],["2026-08-05",5.84],["2026-08-06",5.75],["2026-08-07",5.76],["2026-08-08",5.73],["2026-08-09",5.7],["2026-08-10",5.68],["2026-08-11",5.71],["2026-08-12",5.72],["2026-08-13",5.82],["2026-08-14",6],["2026-08-15",5.91],["2026-08-16",5.93],["2026-08-17",6.17],["2026-08-18",6.6],["2026-08-19",6.63],["2026-08-20",6.87],["2026-08-21",6.95],["2026-08-22",6.74],["2026-08-23",6.64],["2026-08-24",6.55],["2026-08-25",6.45],["2026-08-26",6.22],["2026-08-27",6.03],["2026-08-28",6.01],["2026-08-29",6.06],["2026-08-30",6.05],["2026-08-31",6.07],["2026-09-01",6.4],["2026-09-02",6.46],["2026-09-03",6.28],["2026-09-04",6.4],["2026-09-05",6.42],["2026-09-06",6.64],["2026-09-07",6.75],["2026-09-08",6.72],["2026-09-09",6.82],["2026-09-10",6.89],["2026-09-11",6.84],["2026-09-12",6.8],["2026-09-13",7.06],["2026-09-14",7.19],["2026-09-15",7.21],["2026-09-16",7.03],["2026-09-17",7.1],["2026-09-18",7.26],["2026-09-19",7.43],["2026-09-20",7.71],["2026-09-21",7.71],["2026-09-22",7.77],["2026-09-23",7.95],["2026-09-24",8.01],["2026-09-25",8.04],["2026-09-26",8.04],["2026-09-27",8.08],["2026-09-28",8.11],["2026-09-29",8.14],["2026-09-30",8.09],["2026-10-01",7.96],["2026-10-02",7.9],["2026-10-03",7.81],["2026-10-04",7.71],["2026-10-05",7.55],["2026-10-06",7.56],["2026-10-07",7.56],["2026-10-08",7.51],["2026-10-09",7.46],["2026-10-10",7.53],["2026-10-11",7.45],["2026-10-12",7.33],["2026-10-13",7.83],["2026-10-14",7.88],["2026-10-15",7.92],["2026-10-16",8.12],["2026-10-17",8.48]],"A100":[["2026-07-18",0.99],["2026-07-19",1.01],["2026-07-20",1.02],["2026-07-21",1.04],["2026-07-22",1.03],["2026-07-23",1.06],["2026-07-24",1.06],["2026-07-25",1.06],["2026-07-26",1.05],["2026-07-27",1.05],["2026-07-28",1.04],["2026-07-29",1.06],["2026-07-30",1.03],["2026-07-31",1.03],["2026-08-01",1.06],["2026-08-02",1.03],["2026-08-03",1.04],["2026-08-04",1.04],["2026-08-05",1.04],["2026-08-06",1.04],["2026-08-07",1.03],["2026-08-08",1.05],["2026-08-09",1.06],["2026-08-10",1.06],["2026-08-11",1.08],["2026-08-12",1.05],["2026-08-13",1.04],["2026-08-14",1.04],["2026-08-15",1.03],["2026-08-16",1.02],["2026-08-17",1.05],["2026-08-18",1.06],["2026-08-19",1.09],["2026-08-20",1.08],["2026-08-21",1.07],["2026-08-22",1.08],["2026-08-23",1.07],["2026-08-24",1.07],["2026-08-25",1.08],["2026-08-26",1.06],["2026-08-27",1.06],["2026-08-28",1.21],["2026-08-29",1.03],["2026-08-30",1.03],["2026-08-31",1.02],["2026-09-01",1],["2026-09-02",0.98],["2026-09-03",1.01],["2026-09-04",1.06],["2026-09-05",1.09],["2026-09-06",1.06],["2026-09-07",1.05],["2026-09-08",1.02],["2026-09-09",0.98],["2026-09-10",0.98],["2026-09-11",0.99],["2026-09-12",1.03],["2026-09-13",1.03],["2026-09-14",1.02],["2026-09-15",1.02],["2026-09-16",1.05],["2026-09-17",1.01],["2026-09-18",1],["2026-09-19",0.99],["2026-09-20",0.97],["2026-09-21",0.99],["2026-09-22",1.02],["2026-09-23",1.03],["2026-09-24",1.02],["2026-09-25",1.02],["2026-09-26",0.95],["2026-09-27",0.91],["2026-09-28",0.91],["2026-09-29",0.92],["2026-09-30",0.88],["2026-10-01",0.93],["2026-10-02",0.9],["2026-10-03",0.9],["2026-10-04",0.88],["2026-10-05",0.92],["2026-10-06",0.9],["2026-10-07",0.9],["2026-10-08",0.91],["2026-10-09",0.92],["2026-10-10",0.95],["2026-10-11",0.96],["2026-10-12",0.95],["2026-10-13",0.96],["2026-10-14",0.96],["2026-10-15",0.95],["2026-10-16",0.94],["2026-10-17",0.97]],"RTX 5090":[["2026-07-18",0.5],["2026-07-19",0.5],["2026-07-20",0.49],["2026-07-21",0.49],["2026-07-22",0.49],["2026-07-23",0.49],["2026-07-24",0.49],["2026-07-25",0.48],["2026-07-26",0.48],["2026-07-27",0.49],["2026-07-28",0.48],["2026-07-29",0.49],["2026-07-30",0.49],["2026-07-31",0.49],["2026-08-01",0.49],["2026-08-02",0.49],["2026-08-03",0.48],["2026-08-04",0.49],["2026-08-05",0.49],["2026-08-06",0.49],["2026-08-07",0.49],["2026-08-08",0.49],["2026-08-09",0.49],["2026-08-10",0.49],["2026-08-11",0.5],["2026-08-12",0.51],["2026-08-13",0.5],["2026-08-14",0.5],["2026-08-15",0.51],["2026-08-16",0.51],["2026-08-17",0.52],["2026-08-18",0.53],["2026-08-19",0.52],["2026-08-20",0.52],["2026-08-21",0.52],["2026-08-22",0.53],["2026-08-23",0.52],["2026-08-24",0.53],["2026-08-25",0.53],["2026-08-26",0.54],["2026-08-27",0.53],["2026-08-28",0.53],["2026-08-29",0.53],["2026-08-30",0.53],["2026-08-31",0.54],["2026-09-01",0.62],["2026-09-02",0.63],["2026-09-03",0.63],["2026-09-04",0.63],["2026-09-05",0.63],["2026-09-06",0.62],["2026-09-07",0.62],["2026-09-08",0.63],["2026-09-09",0.64],["2026-09-10",0.66],["2026-09-11",0.66],["2026-09-12",0.74],["2026-09-13",0.73],["2026-09-14",0.71],["2026-09-15",0.71],["2026-09-16",0.68],["2026-09-17",0.67],["2026-09-18",0.67],["2026-09-19",0.65],["2026-09-20",0.66],["2026-09-21",0.64],["2026-09-22",0.63],["2026-09-23",0.65],["2026-09-24",0.67],["2026-09-25",0.66],["2026-09-26",0.65],["2026-09-27",0.64],["2026-09-28",0.64],["2026-09-29",0.63],["2026-09-30",0.63],["2026-10-01",0.61],["2026-10-02",0.6],["2026-10-03",0.6],["2026-10-04",0.6],["2026-10-05",0.59],["2026-10-06",0.6],["2026-10-07",0.6],["2026-10-08",0.6],["2026-10-09",0.61],["2026-10-10",0.61],["2026-10-11",0.61],["2026-10-12",0.61],["2026-10-13",0.61],["2026-10-14",0.64],["2026-10-15",0.66],["2026-10-16",0.69],["2026-10-17",0.69]]};
-let DATA = FALLBACK, priceSource = null, dataVersion = 0;
-const ORDER = ["H100", "H200", "B200", "A100", "RTX 5090"];
+let DATA = null, priceSource = null;
+const ORDER = ["H100", "H200", "B200", "A100"];
 const ZONES = [["UTC", "UTC"], ["America/New_York", "US Eastern"], ["America/Los_Angeles", "US Pacific"], ["Europe/London", "UK"], ["Europe/Berlin", "Central Europe"]];
 const QTY = [1, 2, 4, 8, 16, 32, 64, 128, 256];
 const RFQ = "rfq";
-const HOUR = 3600000, DAY = 24 * HOUR, YEAR = 365 * DAY;
-const MIN_LEAD = 48 * HOUR, MAX_LEAD = YEAR, MIN_WINDOW = 4 * HOUR, CLAIM_BEFORE = 24 * HOUR;
-const FEE_FACTOR = 0.4, CAP_FEE_FACTOR = 0.6, PLATFORM_FEE_SHARE = 0.15;
-const DRIFT_CLAMP = 0.3, WEEK_POINTS = 7, MIN_WEEKLY_POINTS = 8, MAX_STRIKE = 1000;
+const HOUR = 3600000, DAY = 24 * HOUR;
+// the window may start once the latest claim-by (24 hours before it) is still ahead, with an hour to spare
+const MIN_LEAD = (LIMITS.min_lead_hours.value + 1) * HOUR;
+const MAX_LEAD = LIMITS.max_start_days_ahead.value * DAY, MAX_WINDOW = LIMITS.max_window_days.value * DAY;
+const CLAIM_MARGIN = 5 * 60000;
+const MAX_STRIKE = 1000;
 const CONFIG = "SXM-IB";
 const PRICE_TIMEOUT = 3000, QUOTE_TIMEOUT = 3000, QUOTE_DEBOUNCE = 250;
 const BOOKINGS_KEY = "dodonaDemoBookings";
@@ -21,42 +29,24 @@ const NS = "http://www.w3.org/2000/svg";
 const $ = id => document.getElementById(id);
 if (!$("paper-order")) return;
 
-const state = { gpu: "H100", kind: "cap", preset: "7", strikeFactor: 1, strikeCustom: null };
+const state = { gpu: "H100", preset: "7", strikeFactor: 1, strikeCustom: null, claimDays: 3 };
 let pending = null, live = null, requestedKey = null, quoteTimer = null, quoteSeq = 0;
 
 const pad = n => String(n).padStart(2, "0");
 const round2 = n => Math.round(n * 100) / 100;
 const usd2 = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usdMicro = micro => formatDollars(micro, 2);
 const perHour = n => usd2(n) + " / GPU-h";
+const perHour4 = n => "$" + n.toFixed(4) + " / GPU-h";
 const day = s => new Date(s + "T00:00:00Z");
 const fmtDay = s => day(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-// Price statistics for the tabs and the chart, ported from the original app.
+// Index statistics for the chart, shown only when /api/prices answered.
 function stats(g) {
-  const v = (DATA[g] || []).map(p => p[1]);
-  if (v.length < 2) return { today: 0, first: 0, hi: 0, lo: 0, vol: 0.6 };
-  const r = []; for (let i = 1; i < v.length; i++) r.push(Math.log(v[i] / v[i - 1]));
-  const m = r.reduce((a, b) => a + b, 0) / r.length;
-  const sd = Math.sqrt(r.reduce((a, b) => a + (b - m) * (b - m), 0) / (r.length - 1));
-  return { today: v[v.length - 1], first: v[0], hi: Math.max(...v), lo: Math.min(...v), vol: isFinite(sd) && sd > 0 ? sd * Math.sqrt(365) : 0.6 };
+  const v = ((DATA && DATA[g]) || []).map(p => p[1]);
+  if (v.length < 2) return null;
+  return { today: v[v.length - 1], first: v[0], hi: Math.max(...v), lo: Math.min(...v) };
 }
-// Same spot, weekly-sampled volatility and halved, clamped drift as marketStats in lib/valuation.mjs.
-function market(g) {
-  const v = (DATA[g] || []).map(p => p[1]);
-  const logs = xs => xs.slice(1).map((x, i) => Math.log(x / xs[i]));
-  const stdev = xs => { const m = xs.reduce((a, b) => a + b, 0) / xs.length; return Math.sqrt(xs.reduce((a, b) => a + (b - m) * (b - m), 0) / (xs.length - 1)); };
-  const daily = logs(v), weekly = [];
-  for (let i = v.length - 1; i >= 0; i -= WEEK_POINTS) weekly.unshift(v[i]);
-  const useWeekly = weekly.length >= MIN_WEEKLY_POINTS;
-  const vol = useWeekly ? stdev(logs(weekly)) * Math.sqrt(52) : stdev(daily) * Math.sqrt(365);
-  const rawDrift = daily.reduce((a, b) => a + b, 0) / daily.length * 365;
-  return { spot: v[v.length - 1], vol, volSampling: useWeekly ? "weekly" : "daily", drift: Math.max(-DRIFT_CLAMP, Math.min(DRIFT_CLAMP, rawDrift)) / 2, asOf: DATA[g][DATA[g].length - 1][0] };
-}
-function forwardFor(g, w) {
-  const m = market(g), now = Date.now(), tMid = ((w.start - now) + (w.end - now)) / 2 / YEAR;
-  return m.spot * Math.exp(m.drift * tMid);
-}
-const chipStrike = (forward, factor) => round2(Math.round(forward / 0.05) * 0.05 * factor);
 function spark(vals) {
   const w = 100, h = 30, lo = Math.min(...vals), hi = Math.max(...vals), k = hi - lo || 1;
   return vals.map((v, i) => (i ? "L" : "M") + (i / (vals.length - 1) * w).toFixed(1) + " " + (h - 2 - (v - lo) / k * (h - 4)).toFixed(1)).join(" ");
@@ -125,6 +115,11 @@ function qtyLabel(n) {
 }
 const readQty = () => $("co-qty").value === RFQ ? RFQ : +$("co-qty").value;
 const regionKey = label => label.replace(/\s*\(.*\)$/, "");
+// The supplier's posted rate for this GPU and region, from the stand-in that quotes it; null when none posts one.
+function supplierRate(g, regionLabel) {
+  const standIn = standInFor(g, regionKey(regionLabel));
+  return standIn ? standIn.rateMicro / 1e6 : null;
+}
 
 function setupControls() {
   const qty = $("co-qty");
@@ -144,7 +139,7 @@ function setDefaults() {
   let start = addDays(today, 3);
   for (let i = 0; i < 14; i++) {
     const d = addDays(today, i), [y, m, dd] = splitDate(d);
-    if (new Date(Date.UTC(y, m - 1, dd)).getUTCDay() === 1 && toEpoch(d, 9, tz) >= now + MIN_LEAD) { start = d; break; }
+    if (new Date(Date.UTC(y, m - 1, dd)).getUTCDay() === 1 && toEpoch(d, 9, tz) >= now + 48 * HOUR) { start = d; break; }
   }
   $("co-start-d").value = start;
   $("co-start-h").value = "9";
@@ -164,6 +159,7 @@ function updateLimits() {
   $("co-end-d").min = $("co-start-d").value || $("co-start-d").min;
 }
 
+// The window, checked against the section 5 limits the engine applies.
 function readWindow() {
   const tz = $("co-tz").value, sd = $("co-start-d").value, ed = $("co-end-d").value;
   if (!sd || !ed) return { ok: false, msg: "Pick a start and an end date.", field: sd ? "end" : "start", tz };
@@ -171,51 +167,53 @@ function readWindow() {
   const start = toEpoch(sd, sh, tz), end = toEpoch(ed, eh, tz), now = Date.now();
   const shifted = parts(start, tz).h !== sh || parts(end, tz).h !== eh;
   let msg = "", field = "";
-  if (start < now + MIN_LEAD) { msg = "Start must be at least 48 hours from now."; field = "start"; }
-  else if (start > now + MAX_LEAD) { msg = "Start must be within the next 12 months."; field = "start"; }
+  if (start < now + MIN_LEAD) { msg = "Start must be more than 24 hours from now, so there is time to claim."; field = "start"; }
+  else if (start > now + MAX_LEAD) { msg = `Start must be within the next ${LIMITS.max_start_days_ahead.value} days.`; field = "start"; }
   else if (end <= start) { msg = "End must be after the start."; field = "end"; }
-  else if (end - start < MIN_WINDOW) { msg = "The window must be at least 4 hours."; field = "end"; }
+  else if (end - start > MAX_WINDOW) { msg = `The window can be at most ${LIMITS.max_window_days.value} days.`; field = "end"; }
   return { ok: !msg, msg, field, tz, start, end, shifted, hours: Math.round((end - start) / HOUR) };
 }
 
-// The cap price: a chip (forward rounded to $0.05, times 1, 1.1 or 1.2) or the typed value.
-function currentStrike(g, w) {
-  if (state.strikeFactor != null) return w.ok ? chipStrike(forwardFor(g, w), state.strikeFactor) : null;
+// The cap price: a chip (the supplier's rate, +10% or +20%) or the typed value.
+function currentStrike(rate) {
+  if (state.strikeFactor != null) return rate ? round2(rate * state.strikeFactor) : null;
   return state.strikeCustom;
+}
+
+// Claim-by presets still ahead for this window; the chosen one, or the next later one that is still open.
+function claimDaysFor(w) {
+  const now = Date.now();
+  const open = CLAIM_PRESET_DAYS.filter(d => w.start - d * DAY > now + CLAIM_MARGIN);
+  return { open, days: open.filter(d => d <= state.claimDays).pop() ?? open[0] ?? null };
 }
 
 // Local inputs for one quote; the key identifies the matching /api/quote answer.
 function quote() {
-  const g = state.gpu, kind = state.kind, n = readQty(), w = readWindow();
-  const q = { g, kind, n, w, region: $("co-region").value, rfq: n === RFQ, ok: w.ok && n !== RFQ };
-  if (kind === "cap") {
-    q.strike = currentStrike(g, w);
-    q.strikeBad = state.strikeFactor == null && !(q.strike > 0 && q.strike <= MAX_STRIKE);
-    if (q.strikeBad) q.ok = false;
-  }
+  const g = state.gpu, n = readQty(), w = readWindow(), region = $("co-region").value;
+  const q = { g, n, w, region, rfq: n === RFQ, ok: w.ok && n !== RFQ, rate: supplierRate(g, region) };
+  q.strike = currentStrike(q.rate);
+  q.strikeBad = state.strikeFactor == null && !(q.strike > 0 && q.strike <= MAX_STRIKE);
+  q.noSupplier = q.rate == null;
+  if (q.strikeBad || q.noSupplier) q.ok = false;
   if (!q.ok) return q;
+  const claim = claimDaysFor(w);
+  q.claimOpen = claim.open;
+  q.claimDays = claim.days;
+  q.claim = w.start - claim.days * DAY;
   q.gpuHours = n * w.hours;
-  q.claim = w.start - CLAIM_BEFORE;
-  q.params = { gpu: g, count: String(n), start: new Date(w.start).toISOString(), end: new Date(w.end).toISOString(), type: kind === "cap" ? "call" : "lock", region: regionKey(q.region), config: CONFIG };
-  if (kind === "cap") q.params.strike = q.strike.toFixed(2);
-  q.key = new URLSearchParams(q.params).toString() + "#" + dataVersion;
+  q.params = {
+    gpu: g, count: String(n), start: new Date(w.start).toISOString(), end: new Date(w.end).toISOString(), type: "call",
+    region: regionKey(region), config: CONFIG, strike: q.strike.toFixed(2), claim_by: new Date(q.claim).toISOString(),
+  };
+  q.request = { kind: "cap", gpuModel: g, region: regionKey(region), gpus: n, windowStart: q.params.start, windowEnd: q.params.end, capRate: q.strike, claimBy: q.params.claim_by };
+  q.key = new URLSearchParams(q.params).toString();
   return q;
 }
 
-// The original local formula, kept as the offline fallback and labelled indicative.
-function offlineQuote(q) {
-  const s = stats(q.g), m = market(q.g), cap = q.kind === "cap";
-  const years = Math.max(1 / 52, (q.w.end - Date.now()) / YEAR);
-  const per = round2(s.today * s.vol * Math.sqrt(years) * FEE_FACTOR * (cap ? CAP_FEE_FACTOR : 1));
-  const strike = cap ? q.strike : s.today;
-  const premiumTotal = round2(per * q.gpuHours);
-  return {
-    gpuHours: q.gpuHours, type: cap ? "call" : "lock", strike, premiumPerGpuHour: per, premiumTotal,
-    platformFee: round2(premiumTotal * PLATFORM_FEE_SHARE), payNow: premiumTotal,
-    costIfUsed: round2(strike * q.gpuHours), breakEven: cap ? round2(strike + per) : null,
-    forward: forwardFor(q.g, q.w), spot: s.today, vol: s.vol, volSampling: "daily", tYears: years, tEffYears: years,
-    method: "indicative (offline)", asOf: m.asOf,
-  };
+// The same engine in this browser, on the stand-in's sample posted rate, when the pricing service does not answer.
+function localQuote(q) {
+  try { return { key: q.key, data: offlineQuote(q.request, Date.now()), offline: true }; }
+  catch (error) { return { key: q.key, error: error.message }; }
 }
 
 function scheduleQuote(q) {
@@ -233,13 +231,15 @@ async function fetchQuote(q) {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), QUOTE_TIMEOUT);
     try {
       const res = await fetch("/api/quote?" + new URLSearchParams(q.params), { signal: ctrl.signal, headers: { Accept: "application/json" } });
-      const body = res.ok ? await res.json() : null;
-      if (body && Number.isFinite(body.payNow) && Number.isFinite(body.costIfUsed) && Number.isFinite(body.strike)) result = { key: q.key, data: body, offline: false };
+      const body = await res.json().catch(() => null);
+      if (res.ok && body && body.kind === "cap" && body.fee && Number.isFinite(body.fee.totalMicro)) result = { key: q.key, data: body, offline: false };
+      // the service answered and refused these terms, so show why instead of a local price
+      else if ([400, 422].includes(res.status) && body && typeof body.error === "string") result = { key: q.key, error: body.error };
     } catch {
-      // No endpoint, offline, or slow: use the indicative local formula.
+      // No endpoint, offline, or slow: price in this browser instead.
     } finally { clearTimeout(timer); }
   }
-  if (!result) result = { key: q.key, data: offlineQuote(q), offline: true };
+  if (!result) result = localQuote(q);
   if (seq !== quoteSeq) return result;
   live = result;
   requestedKey = null;
@@ -250,30 +250,39 @@ const liveFor = q => (q.ok && live && live.key === q.key ? live : null);
 
 function renderTabs() {
   const box = $("co-tabs"); box.textContent = "";
+  const region = $("co-region").value;
   ORDER.forEach(g => {
-    const s = stats(g), chg = (s.today / s.first - 1) * 100;
+    const rate = supplierRate(g, region), s = stats(g);
     const b = document.createElement("button");
     b.type = "button"; b.className = "co-tab"; b.dataset.gpu = g; b.setAttribute("aria-pressed", String(g === state.gpu));
     b.innerHTML = '<span class="co-tab-name"></span><span class="co-tab-price"></span><span class="co-tab-chg"></span><svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path></path></svg>';
     b.querySelector(".co-tab-name").textContent = g;
-    b.querySelector(".co-tab-price").innerHTML = usd2(s.today) + " <small>/ GPU-h</small>";
-    b.querySelector(".co-tab-chg").textContent = (chg >= 0 ? "↑ +" : "↓ −") + Math.abs(chg).toFixed(0) + "% in 90 days";
-    b.querySelector("path").setAttribute("d", spark(DATA[g].map(p => p[1])));
+    b.querySelector(".co-tab-price").innerHTML = rate ? usd2(rate) + " <small>/ GPU-h</small>" : "—";
+    b.querySelector(".co-tab-chg").textContent = rate ? "supplier rate" : "no supplier here";
+    if (s) b.querySelector("path").setAttribute("d", spark(DATA[g].map(p => p[1])));
     b.addEventListener("click", () => { state.gpu = g; renderAll(); $("co-tabs").querySelector(`[data-gpu="${g}"]`).focus(); });
     box.appendChild(b);
   });
 }
 
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
-// Chart drawing, ported from the original app (history only; a dashed line marks the cap).
+// Chart drawing, ported from the original app (index history only; a dashed line marks the cap).
 function renderChart() {
-  const g = state.gpu, hist = DATA[g], s = stats(g), chg = (s.today / s.first - 1) * 100;
-  const strike = state.kind === "cap" ? currentStrike(g, readWindow()) : null;
+  const g = state.gpu, s = stats(g), svg = $("co-svg");
+  svg.textContent = "";
+  $("co-chart-title").textContent = g + " index, last 90 days";
+  $("co-price-tag").hidden = !priceSource;
+  $("co-price-tag").textContent = priceSource ? (priceSource.live ? "live" : "cached") : "";
+  if (!s) {
+    ["co-s-today", "co-s-high", "co-s-low", "co-s-chg"].forEach(id => { $(id).textContent = "—"; });
+    $("co-asof").textContent = "The index history shows when the live site answers. Quotes do not use it.";
+    return;
+  }
+  const hist = DATA[g], chg = (s.today / s.first - 1) * 100;
+  const strike = currentStrike(supplierRate(g, $("co-region").value));
   const cap = strike > 0 && strike <= MAX_STRIKE ? strike : null;
-  $("co-chart-title").textContent = g + " price, last 90 days";
   $("co-s-today").textContent = usd2(s.today); $("co-s-high").textContent = usd2(s.hi); $("co-s-low").textContent = usd2(s.lo);
   $("co-s-chg").textContent = (chg >= 0 ? "+" : "−") + Math.abs(chg).toFixed(1) + "%";
-  const svg = $("co-svg"); svg.textContent = "";
   const W = Math.max(300, $("co-plot").clientWidth), H = W < 560 ? 190 : 250, L = 46, R = cap ? 74 : 14, T = 12, B = 26;
   svg.setAttribute("viewBox", "0 0 " + W + " " + H);
   const t0 = day(hist[0][0]).getTime(), t1 = day(hist[hist.length - 1][0]).getTime();
@@ -316,11 +325,7 @@ function renderChart() {
     tip.style.left = (px * r.width / W) + "px"; tip.style.top = (py * r.height / H) + "px"; tip.hidden = false;
   };
   svg.onpointerleave = () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.hidden = true; };
-  $("co-price-tag").hidden = !priceSource;
-  $("co-price-tag").textContent = priceSource ? (priceSource.live ? "live" : "cached") : "";
-  $("co-asof").textContent = priceSource
-    ? `Ornn daily index. Prices as of ${fmtDay(priceSource.asOf)} · ${priceSource.live ? "live" : "cached"}.`
-    : "Ornn daily index. Prices as of " + fmtDay(last[0]) + ".";
+  $("co-asof").textContent = `Ornn daily index, shown for context only. Prices as of ${fmtDay(priceSource.asOf)} · ${priceSource.live ? "live" : "cached"}.`;
 }
 
 function markInvalid(ids, bad) { ids.forEach(id => { if (bad) $(id).setAttribute("aria-invalid", "true"); else $(id).removeAttribute("aria-invalid"); }); }
@@ -336,16 +341,12 @@ function renderWindow(w) {
   markInvalid(["co-end-d", "co-end-h"], !w.ok && w.field === "end");
 }
 
-// Strike chips show their price for the current window; the number box mirrors the chosen strike.
+// Strike chips show their price at the supplier's rate; the number box mirrors the chosen strike.
 function renderStrike(q) {
-  const cap = q.kind === "cap";
-  $("co-strike").hidden = !cap;
-  if (!cap) return;
-  const forward = q.w.ok ? forwardFor(q.g, q.w) : null;
   document.querySelectorAll("#paper-order [data-strike]").forEach(b => {
     const factor = +b.dataset.strike;
     b.setAttribute("aria-pressed", String(state.strikeFactor === factor));
-    b.querySelector("small").textContent = forward ? usd2(chipStrike(forward, factor)) : "";
+    b.querySelector("small").textContent = q.rate ? usd2(round2(q.rate * factor)) : "";
   });
   const input = $("co-strike-in");
   if (state.strikeFactor != null && document.activeElement !== input) input.value = q.strike ? q.strike.toFixed(2) : "";
@@ -355,54 +356,88 @@ function renderStrike(q) {
   markInvalid(["co-strike-in"], q.strikeBad);
 }
 
+// Claim-by chips show the fee at each preset once a quote is in; presets already past are disabled.
+function renderClaim(q, d) {
+  document.querySelectorAll("#paper-order [data-claim]").forEach(b => {
+    const days = +b.dataset.claim, open = q.ok && q.claimOpen.includes(days);
+    const option = d && d.claimOptions ? d.claimOptions.find(o => o.days === days) : null;
+    b.disabled = !open;
+    b.setAttribute("aria-pressed", String(q.ok && q.claimDays === days));
+    b.querySelector("small").textContent = !q.ok ? "" : !open ? "passed" : option && option.available ? usdMicro(option.feeTotalMicro) : "…";
+  });
+}
+
 const setText = (id, text) => { $(id).textContent = text; };
 function renderHow(q, result) {
   const d = result && result.data;
-  if (!d) { ["co-h-fwd", "co-h-vol", "co-h-win", "co-h-method", "co-h-asof"].forEach(id => setText(id, "—")); return; }
-  const startsIn = (q.w.start - Date.now()) / DAY;
-  setText("co-h-fwd", perHour(round2(d.forward)) + ` (index today ${usd2(d.spot)})`);
-  setText("co-h-vol", `${(d.vol * 100).toFixed(0)}% a year, ${d.volSampling}-sampled and annualised, from the Ornn ${q.g} series`);
-  setText("co-h-win", `${q.w.hours.toLocaleString("en-US")} h, starting in ${startsIn.toFixed(1)} days · averaging time ${(d.tEffYears * 365).toFixed(1)} days`);
-  setText("co-h-method", result.offline ? "Indicative (offline) · simple volatility formula" : (d.type === "lock" ? "Forward plus a 2% provider margin" : "Black-76 on the forward, average-price adjusted") + ` · ${d.method}`);
-  setText("co-h-asof", fmtDay(d.asOf) + (Number.isFinite(d.computeMs) ? ` · priced in ${d.computeMs < 10 ? d.computeMs.toFixed(1) : Math.round(d.computeMs)} ms` : ""));
+  if (!d) { ["co-h-fwd", "co-h-rate", "co-h-claim", "co-h-method", "co-h-params"].forEach(id => setText(id, "—")); return; }
+  setText("co-h-fwd", perHour4(d.forward) + " average over the window, flat at the supplier’s rate");
+  setText("co-h-rate", perHour(d.postedRate) + (result.offline ? ", a sample rate priced in this browser" : ` · posted ${fmtMid(Date.parse(d.rateAsOf), q.w.tz)}`));
+  setText("co-h-claim", `${d.claimLeadDays} days before the window · claim by ${fmtMid(Date.parse(d.claimBy), q.w.tz)}`);
+  setText("co-h-method", d.modelId + (Number.isFinite(d.computeMs) ? ` · priced in ${d.computeMs < 10 ? d.computeMs.toFixed(1) : Math.round(d.computeMs)} ms` : ""));
+  setText("co-h-params", `${d.paramsVersion} · ${d.paramSource === "placeholder" ? "placeholder defaults, uncalibrated" : "calibrated"}`);
+}
+
+function renderWarnings(d) {
+  const box = $("co-q-warn");
+  box.textContent = "";
+  (d ? d.warnings : []).filter(w => w.code !== "REFUND_NOT_PRICED").forEach(w => {
+    const p = document.createElement("p");
+    p.className = "co-note";
+    p.textContent = w.text;
+    box.appendChild(p);
+  });
+}
+
+function sourceText(q, result) {
+  if (q.noSupplier) return `No supplier posts a ${q.g} rate in ${regionKey(q.region)} yet. Try another region.`;
+  if (result && result.error) return result.error;
+  if (!result) return q.ok ? "Pricing…" : "";
+  return result.offline
+    ? "Indicative price from this browser on a sample supplier rate. The pricing service did not answer."
+    : "Priced by Dodona pricing v1 on the supplier’s posted rate. Each hour you use is billed at the lower of the cap and that rate.";
 }
 
 function renderQuote() {
-  const q = quote(), cap = q.kind === "cap", dash = "—";
+  const q = quote(), dash = "—";
   $("co-qty-read").textContent = qtyLabel(q.n);
   $("co-rfq").hidden = !q.rfq;
   renderWindow(q.w);
   renderStrike(q);
-  $("co-quote-title").textContent = `${q.g} · ${cap ? "Price cap" : "Lock"}`;
-  $("co-q-price-l").textContent = cap ? "Cap price" : "Fixed price";
-  $("co-q-compute-l").textContent = cap ? "Most you’ll pay if you use it" : "You’ll pay if you use it";
-  $("co-q-total-l").textContent = cap ? "All-in, at most" : "All-in, if used";
-  $("co-q-be-row").hidden = !cap;
+  $("co-quote-title").textContent = `${q.g} · Price cap`;
+  $("co-q-price-l").textContent = "Cap price";
+  $("co-q-compute-l").textContent = "Most you’ll pay if you use it";
+  $("co-q-total-l").textContent = "All-in, at most";
   $("co-q-hours").textContent = q.ok ? q.gpuHours.toLocaleString("en-US") : dash;
   if (q.ok && !liveFor(q)) scheduleQuote(q);
-  const result = liveFor(q), d = result && result.data, wait = q.ok ? "…" : dash;
-  $("co-q-price").textContent = d ? perHour(d.strike) : cap && q.strike > 0 ? perHour(q.strike) : wait;
-  $("co-q-per").textContent = d ? (d.premiumPerGpuHour > 0 ? perHour(d.premiumPerGpuHour) : "included in the fixed price") : "";
-  $("co-q-fee").textContent = d ? usd2(d.premiumTotal) : wait;
-  $("co-q-platform").textContent = d ? usd2(d.platformFee) : wait;
-  $("co-q-upfront").textContent = d ? usd2(d.payNow) : wait;
-  $("co-q-compute").textContent = d ? usd2(d.costIfUsed) : wait;
-  $("co-q-be").textContent = d && d.breakEven != null ? perHour(d.breakEven) : wait;
-  $("co-q-total").textContent = d ? usd2(round2(d.payNow + d.costIfUsed)) : wait;
-  $("co-q-source").textContent = d ? (result.offline ? "Indicative price. The pricing service did not answer." : "Priced by Dodona pricing v0 on the Ornn daily index." + (cap ? " Hours are billed at the lower of the window’s average index price and the cap." : "")) : q.ok ? "Pricing…" : "";
+  const result = liveFor(q), d = result && result.data, wait = q.ok && !(result && result.error) ? "…" : dash;
+  const fee = d && d.fee;
+  renderClaim(q, d);
+  $("co-q-price").textContent = d ? perHour(d.strike) : q.strike > 0 ? perHour(q.strike) : wait;
+  $("co-q-per").textContent = fee ? perHour4(fee.perGpuHour) : "";
+  $("co-q-fee").textContent = fee ? usdMicro(fee.totalMicro) : wait;
+  $("co-q-capfee").textContent = fee ? usdMicro(fee.priceCapMicro) : wait;
+  $("co-q-reserve").textContent = fee ? usdMicro(fee.reservationMicro) : wait;
+  $("co-q-platform").textContent = fee ? usdMicro(fee.platformMicro) : wait;
+  $("co-q-upfront").textContent = d ? usdMicro(d.payNowMicro) : wait;
+  $("co-q-compute").textContent = d ? usdMicro(d.computeIfUsedMicro) : wait;
+  $("co-q-be-row").hidden = false;
+  $("co-q-be").textContent = d ? perHour(round2(d.breakEven)) : wait;
+  $("co-q-total").textContent = d ? usdMicro(d.payNowMicro + d.computeIfUsedMicro) : wait;
+  $("co-q-source").textContent = sourceText(q, result);
   $("co-q-source").classList.toggle("co-offline", Boolean(d && result.offline));
   $("co-fee-tag").hidden = !d || result.offline;
+  renderWarnings(d);
   renderHow(q, result);
   const tz = q.w.tz;
   $("co-t-now").textContent = fmtDate(Date.now(), tz);
   $("co-t-claim").textContent = q.ok ? fmtMid(q.claim, tz) : dash;
   $("co-t-start").textContent = q.ok ? fmtMid(q.w.start, tz) : dash;
   $("co-t-end").textContent = q.ok ? fmtMid(q.w.end, tz) : dash;
-  $("co-buy").disabled = !q.ok;
+  $("co-buy").disabled = !q.ok || Boolean(result && result.error);
 }
 function renderAll() {
   renderTabs(); renderChart(); updateLimits(); renderQuote();
-  document.querySelectorAll("#paper-order [data-kind]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind)));
 }
 
 function fillList(list, rows) {
@@ -416,18 +451,17 @@ function fillList(list, rows) {
   });
 }
 function summaryRows({ q, result }) {
-  const cap = q.kind === "cap", d = result.data;
+  const d = result.data, fee = d.fee;
   return [
     ["Compute", `${q.g} · ${qtyLabel(q.n)}`, q.region + " (preference)"],
     ["Window", `${fmtLong(q.w.start, q.w.tz)} → ${fmtLong(q.w.end, q.w.tz)}`, `${q.w.hours} h · ${q.gpuHours.toLocaleString("en-US")} GPU-hours`],
     ["UTC", fmtUtcRange(q.w.start, q.w.end)],
-    ["Claim by", fmtLong(q.claim, q.w.tz), "Unclaimed hours expire, and any upfront fee is kept."],
-    cap ? ["Protection", `Price cap at ${perHour(d.strike)}`, `Hours billed at the lower of the window’s average index price and the cap. Pays off above ${perHour(d.breakEven)}`]
-      : ["Protection", `Fixed price ${perHour(d.strike)}`, "The forward price plus a 2% provider margin"],
-    d.payNow > 0 ? ["Pay now", usd2(d.payNow), `The fee, of which Dodona keeps ${usd2(d.platformFee)}`, true] : ["Pay now", usd2(0), "Nothing to pay now. A fixed price has no fee.", true],
-    [cap ? "Most you’ll pay if you use it" : "You’ll pay if you use it", usd2(d.costIfUsed)],
-    [cap ? "All-in, at most" : "All-in, if used", usd2(round2(d.payNow + d.costIfUsed)), null, true],
-    ["Pricing", result.offline ? "Indicative (offline)" : `${d.method} · index as of ${fmtDay(d.asOf)}`],
+    ["Claim by", fmtLong(q.claim, q.w.tz), "Claimed hours are take-or-pay. Unclaimed GPUs lapse, and the fee is kept."],
+    ["Protection", `Price cap at ${perHour(d.strike)}`, `Each hour billed at the lower of the cap and the supplier’s posted rate. Pays off above ${perHour(round2(d.breakEven))}`],
+    ["Pay now", usdMicro(d.payNowMicro), `Price cap ${usdMicro(fee.priceCapMicro)} and capacity reservation ${usdMicro(fee.reservationMicro)}, of which Dodona keeps ${usdMicro(fee.platformMicro)}`, true],
+    ["Most you’ll pay if you use it", usdMicro(d.computeIfUsedMicro)],
+    ["All-in, at most", usdMicro(d.payNowMicro + d.computeIfUsedMicro), null, true],
+    ["Pricing", result.offline ? "Indicative, priced in this browser" : `${d.modelId} · supplier rate ${usd2(d.postedRate)}`],
   ];
 }
 function demoRef() {
@@ -440,7 +474,7 @@ async function openReview() {
   const q = quote();
   if (!q.ok) return;
   const result = liveFor(q) || await fetchQuote(q);
-  if (quote().key !== q.key) return;
+  if (quote().key !== q.key || !result.data) return;
   pending = { q, result };
   fillList($("co-review-list"), summaryRows(pending));
   $("co-consent").checked = false; $("co-confirm").disabled = true;
@@ -454,8 +488,8 @@ function closeDialog() { const d = $("co-dialog"); if (d.close) d.close(); else 
 function saveBooking(ref, { q, result }) {
   const d = result.data;
   const booking = {
-    ref, gpu: q.g, count: q.n, start: q.params.start, end: q.params.end, type: q.kind === "cap" ? "call" : "lock",
-    strike: d.strike, premiumPerGpuHour: d.premiumPerGpuHour, premiumTotal: d.premiumTotal,
+    ref, gpu: q.g, count: q.n, start: q.params.start, end: q.params.end, type: "call",
+    strike: d.strike, premiumPerGpuHour: d.fee.perGpuHour, premiumTotal: d.fee.totalMicro / 1e6,
     region: q.params.region, config: CONFIG, createdAt: new Date().toISOString(),
   };
   try {
@@ -470,8 +504,7 @@ const fmtShort = t => new Date(t).toLocaleDateString("en-GB", { day: "numeric", 
 function auditSummary({ q, result }) {
   const d = result.data, [sd, sm] = fmtShort(q.w.start).split(" "), end = fmtShort(q.w.end);
   const dates = end.endsWith(" " + sm) ? `${sd}–${end}` : `${sd} ${sm}–${end}`;
-  const terms = `${q.kind === "cap" ? "call" : "fixed"} ${usd2(d.strike)} · fee ${usd2(d.premiumPerGpuHour)}/h`;
-  return `Booking · ${q.g} × ${q.n} · ${dates} · ${terms}`;
+  return `Booking · ${q.g} × ${q.n} · ${dates} · call ${usd2(d.strike)} · fee ${usd2(d.fee.perGpuHour)}/h`;
 }
 function sendAudit(ref, booked) {
   try {
@@ -483,7 +516,7 @@ function sendAudit(ref, booked) {
 }
 function confirmBooking() {
   if (!pending || !$("co-consent").checked) return;
-  if (pending.q.w.start < Date.now() + MIN_LEAD) { closeDialog(); renderQuote(); return; }
+  if (pending.q.claim < Date.now()) { closeDialog(); renderQuote(); return; }
   const ref = demoRef();
   $("co-ref").textContent = ref;
   fillList($("co-receipt-list"), summaryRows(pending));
@@ -494,12 +527,12 @@ function confirmBooking() {
 }
 function startAnother() {
   closeDialog(); pending = null;
-  state.kind = "cap"; state.strikeFactor = 1; state.strikeCustom = null;
+  state.strikeFactor = 1; state.strikeCustom = null; state.claimDays = 3;
   $("co-qty").value = "8"; $("co-region").selectedIndex = 0;
   setDefaults(); renderAll();
 }
 
-// Live prices replace the embedded series only when every GPU has a usable history.
+// The index history is shown only when every GPU has a usable series.
 const isDay = s => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const validSeries = s => Array.isArray(s) && s.length >= 2 && s.every(p => Array.isArray(p) && isDay(p[0]) && Number.isFinite(p[1]) && p[1] > 0);
 async function loadPrices() {
@@ -511,13 +544,12 @@ async function loadPrices() {
     const body = await res.json();
     if (!body || !body.data || !ORDER.every(g => validSeries(body.data[g]))) return;
     DATA = body.data;
-    dataVersion++;
     priceSource = { asOf: isDay(body.asOf) ? body.asOf : DATA[state.gpu].at(-1)[0], live: body.live === true };
     const focusedTab = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.gpu : null;
-    renderAll();
+    renderTabs(); renderChart();
     if (focusedTab) $("co-tabs").querySelector(`[data-gpu="${focusedTab}"]`).focus();
   } catch {
-    // No endpoint, offline, or slow: keep the embedded prices.
+    // No endpoint, offline, or slow: the chart stays empty; quotes never depend on it.
   } finally { clearTimeout(timer); }
 }
 
@@ -527,19 +559,19 @@ renderAll();
 loadPrices();
 
 $("co-form").addEventListener("submit", e => e.preventDefault());
-["co-qty", "co-region"].forEach(id => $(id).addEventListener("change", renderQuote));
+$("co-qty").addEventListener("change", renderQuote);
+$("co-region").addEventListener("change", () => { renderTabs(); renderChart(); renderQuote(); });
 $("co-tz").addEventListener("change", () => { updateLimits(); renderChart(); renderQuote(); });
 ["co-start-d", "co-start-h"].forEach(id => $(id).addEventListener("change", () => { applyPreset(); updateLimits(); renderChart(); renderQuote(); }));
 ["co-end-d", "co-end-h"].forEach(id => $(id).addEventListener("change", () => { state.preset = null; renderChart(); renderQuote(); }));
 document.querySelectorAll("#paper-order [data-preset]").forEach(b => b.addEventListener("click", () => { state.preset = b.dataset.preset; applyPreset(); updateLimits(); renderChart(); renderQuote(); }));
-document.querySelectorAll("#paper-order [data-kind]").forEach(b => b.addEventListener("click", () => {
-  state.kind = b.dataset.kind;
-  document.querySelectorAll("#paper-order [data-kind]").forEach(o => o.setAttribute("aria-pressed", String(o === b)));
-  renderChart(); renderQuote();
-}));
 document.querySelectorAll("#paper-order [data-strike]").forEach(b => b.addEventListener("click", () => {
   state.strikeFactor = +b.dataset.strike; state.strikeCustom = null;
   renderChart(); renderQuote();
+}));
+document.querySelectorAll("#paper-order [data-claim]").forEach(b => b.addEventListener("click", () => {
+  state.claimDays = +b.dataset.claim;
+  renderQuote();
 }));
 $("co-strike-in").addEventListener("input", e => {
   const value = e.target.value === "" ? NaN : Number(e.target.value);

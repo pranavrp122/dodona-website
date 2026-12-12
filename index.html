@@ -21,7 +21,7 @@
   <link rel="preload" href="/assets/fonts/bricolage-grotesque-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <script src="/waitlist.js" defer></script>
-  <script src="/checkout.js" defer></script>
+  <script type="module" src="/checkout.js"></script>
   <link rel="stylesheet" href="/market.css">
   <script src="/market.js" defer></script>
   <script src="/home-media.js" defer></script>
@@ -130,12 +130,17 @@
             </fieldset>
             <fieldset class="co-step" data-tour="protection">
               <legend><span class="co-num">3</span>Price cap</legend>
-              <p class="co-help">Pay your window’s average market price, never more than the cap.</p>
+              <p class="co-help">Each hour you use is billed at the lower of the cap and the supplier’s posted rate.</p>
               <div class="co-strike" id="co-strike">
                 <span class="co-label" id="co-strike-l">Cap price</span>
-                <div class="co-chips" role="group" aria-labelledby="co-strike-l"><button type="button" data-strike="1" aria-pressed="true">At today’s price <small></small></button><button type="button" data-strike="1.1" aria-pressed="false">+10% <small></small></button><button type="button" data-strike="1.2" aria-pressed="false">+20% <small></small></button></div>
+                <div class="co-chips" role="group" aria-labelledby="co-strike-l"><button type="button" data-strike="1" aria-pressed="true">At the supplier’s rate <small></small></button><button type="button" data-strike="1.1" aria-pressed="false">+10% <small></small></button><button type="button" data-strike="1.2" aria-pressed="false">+20% <small></small></button></div>
                 <div class="field co-strike-own"><label for="co-strike-in">Or set your own, $ per GPU-hour</label><input id="co-strike-in" type="number" min="0.05" max="1000" step="0.05" inputmode="decimal" aria-describedby="co-strike-err"></div>
                 <p class="co-error" id="co-strike-err" aria-live="polite" hidden></p>
+              </div>
+              <div class="co-strike" id="co-claim">
+                <span class="co-label" id="co-claim-l">Claim by</span>
+                <div class="co-chips" role="group" aria-labelledby="co-claim-l"><button type="button" data-claim="1" aria-pressed="false">1 day before <small></small></button><button type="button" data-claim="3" aria-pressed="true">3 days before <small></small></button><button type="button" data-claim="7" aria-pressed="false">7 days before <small></small></button><button type="button" data-claim="14" aria-pressed="false">14 days before <small></small></button></div>
+                <p class="co-help">An earlier claim-by gives the supplier more notice to resell, so the fee is lower.</p>
               </div>
             </fieldset>
           </form>
@@ -145,7 +150,9 @@
             <dl class="co-lines">
               <div><dt>GPU-hours</dt><dd id="co-q-hours"></dd></div>
               <div><dt id="co-q-price-l">Cap price</dt><dd id="co-q-price"></dd></div>
-              <div><dt>Fee <span class="co-tag" id="co-fee-tag" hidden>model · v0</span><small id="co-q-per"></small></dt><dd id="co-q-fee"></dd></div>
+              <div><dt>Fee <span class="co-tag" id="co-fee-tag" hidden>model · v1</span><small id="co-q-per"></small></dt><dd id="co-q-fee"></dd></div>
+              <div class="co-sub"><dt>Price cap</dt><dd id="co-q-capfee"></dd></div>
+              <div class="co-sub"><dt>Capacity reservation</dt><dd id="co-q-reserve"></dd></div>
               <div class="co-sub"><dt>of which Dodona fee (15%)</dt><dd id="co-q-platform"></dd></div>
               <div class="co-upfront"><dt>Pay now</dt><dd id="co-q-upfront"></dd></div>
               <div><dt id="co-q-compute-l">You’ll pay if you use it</dt><dd id="co-q-compute"></dd></div>
@@ -153,16 +160,17 @@
               <div class="co-total"><dt id="co-q-total-l">All-in, if used</dt><dd id="co-q-total" aria-live="polite" aria-atomic="true"></dd></div>
             </dl>
             <p class="co-source" id="co-q-source" aria-live="polite"></p>
+            <div class="co-warn" id="co-q-warn" aria-live="polite"></div>
             <details class="co-how">
               <summary>How we priced this</summary>
               <dl>
                 <div><dt>Forward for the window</dt><dd id="co-h-fwd"></dd></div>
-                <div><dt>Volatility</dt><dd id="co-h-vol"></dd></div>
-                <div><dt>Window</dt><dd id="co-h-win"></dd></div>
-                <div><dt>Method</dt><dd id="co-h-method"></dd></div>
-                <div><dt>Index as of</dt><dd id="co-h-asof"></dd></div>
+                <div><dt>Supplier rate</dt><dd id="co-h-rate"></dd></div>
+                <div><dt>Claim-by lead</dt><dd id="co-h-claim"></dd></div>
+                <div><dt>Model</dt><dd id="co-h-method"></dd></div>
+                <div><dt>Parameters</dt><dd id="co-h-params"></dd></div>
               </dl>
-              <p>Ornn daily index, demonstration only; not licensed for commercial valuation.</p>
+              <p>Priced on the supplier’s posted rate, with no index. Every parameter marked placeholder is uncalibrated.</p>
             </details>
             <ol class="co-timeline" aria-label="Key dates">
               <li><b>Book now</b><span id="co-t-now"></span></li>

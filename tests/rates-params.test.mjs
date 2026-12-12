@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDatabase, all } from '../lib/db.mjs';
 import { writeModelParams, writeSupplierParams, activeModelParams, activeSupplierParams, resolveParams } from '../lib/rates/params-store.mjs';
+import { PARAMS_VERSION } from '../lib/booking/config.mjs';
 
 const H100 = { gpuModel: 'H100', region: 'US East' };
 const SUPPLIER = { supplierId: 'nc_northwind', ...H100 };
@@ -72,7 +73,7 @@ test('params_version names exactly the rows used and is stable for the same inpu
   writeSupplierParams(db, { supplierId: 'nc_northwind', values: { p_no_show: 0.2 }, source: 'calibrated', effectiveFrom: '2026-12-01T00:00:00Z' }, '2026-12-01T00:00:00Z');
   const a = resolveParams(db, { ...SUPPLIER, at: NOW });
   assert.equal(a.paramsVersion, resolveParams(db, { ...SUPPLIER, at: NOW }).paramsVersion);
-  assert.equal(a.paramsVersion, 'model:H100/US East@v1;supplier:nc_northwind[p_no_show@v1,loss_max@default,tau_days@default,supplier_markup@default,forward_margin@default,deposit_rate@default];defaults:spec5-2026-12-12');
+  assert.equal(a.paramsVersion, 'model:H100/US East@v1;supplier:nc_northwind[p_no_show@v1,loss_max@default,tau_days@default,supplier_markup@default,forward_margin@default,deposit_rate@default];defaults:' + PARAMS_VERSION);
   assert.equal(a.sources.sigma, 'calibrated');
   writeModelParams(db, { ...H100, params: CALIBRATED, source: 'calibrated', effectiveFrom: '2026-12-20T00:00:00Z' }, NOW);
   assert.equal(resolveParams(db, { ...SUPPLIER, at: NOW }).paramsVersion, a.paramsVersion, 'a row not yet in effect changes nothing');

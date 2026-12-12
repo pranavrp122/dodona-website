@@ -5,6 +5,7 @@ import { openDatabase, all } from '../lib/db.mjs';
 import { verifyPassword } from '../lib/auth.mjs';
 import { luhn, brandOf } from '../lib/payments.mjs';
 import { applySchema, SCHEMA_VERSION } from '../lib/schema.mjs';
+import { ceilMicro } from '../lib/money.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
 const BUYER = 'demo@dodona.markets';
@@ -229,7 +230,9 @@ test('an order from an offer carries the full breakdown; a cap pays its premium 
   const hours = 16 * (Date.parse(offer.end) - Date.parse(offer.start)) / 3600000;
   assert.equal(order.status, 'pending_payment');
   assert.equal(order.gpuHours, hours);
-  assert.equal(order.breakdown.premiumTotal, Math.round(offer.premiumPerGpuHour * hours * 100) / 100);
+  // the engine's fee for these hours, rounded up to the micro-dollar, then up to the cent for the card payment
+  assert.equal(order.breakdown.premiumTotal, Math.ceil(ceilMicro(offer.premiumPerGpuHour * hours) / 1e4) / 100);
+  assert.match(order.quoteId, /^q_/);
   assert.equal(order.breakdown.platformFee, Math.round(order.breakdown.premiumTotal * 0.15 * 100) / 100);
   assert.ok(!('bookingFee' in order.breakdown), 'no flat per-order fee');
   assert.equal(order.breakdown.payNow, order.breakdown.premiumTotal, 'a cap pays the premium up front and nothing else');
@@ -255,10 +258,14 @@ test('a custom order is priced like /api/quote at the demo clock and checked at 
   assert.equal(made.data.order.kind, 'floor');
   assert.equal(made.data.order.neocloud.name, 'Northwind Compute');
   assert.equal(made.data.order.breakEven, Math.round((2.5 - made.data.order.premiumPerGpuHour) * 100) / 100);
-  assert.equal((await buyer.post('/api/orders', { custom: { ...custom, count: 7 } })).status, 400);
-  assert.equal((await buyer.post('/api/orders', { custom: { ...custom, start: '2026-10-24T00:00:00Z' } })).status, 400, 'inside 48 hours');
+  assert.equal((await buyer.post('/api/orders', { custom: { ...custom, count: 0 } })).status, 400);
+  const soon = await buyer.post('/api/orders', { custom: { ...custom, kind: 'cap', strike: 3.5, start: '2026-10-24T00:00:00Z', end: '2026-10-31T00:00:00Z' } });
+  assert.deepEqual([soon.status, soon.data.error.code], [422, 'CLAIM_BY_INVALID'], 'the default claim-by would already have passed');
+  const long = await buyer.post('/api/orders', { custom: { ...custom, end: '2026-12-25T00:00:00Z' } });
+  assert.deepEqual([long.status, long.data.error.code], [422, 'WINDOW_INVALID'], 'longer than 31 days');
   assert.equal((await buyer.post('/api/orders', { custom: { ...custom, kind: 'swap' } })).status, 400);
-  assert.equal((await buyer.post('/api/orders', { custom: { ...custom, region: 'Europe', gpu: 'A100' } })).status, 409, 'no A100 in Europe');
+  const noSupplier = await buyer.post('/api/orders', { custom: { ...custom, region: 'Europe', gpu: 'A100' } });
+  assert.deepEqual([noSupplier.status, noSupplier.data.error.code], [400, 'no_supplier'], 'no supplier posts an A100 rate in Europe');
   const admin = await f.as('admin@dodona.markets');
   assert.equal((await admin.post('/api/orders', { custom })).status, 403, 'admins do not buy');
 });
@@ -416,7 +423,7 @@ test('an older database loses the flat fee column once, keeps its rows and amoun
   applySchema(db, '2026-10-24T00:00:00.000Z');
   assert.ok(!columns().includes('booking_fee'), 'the column is dropped');
   assert.equal(db.prepare('SELECT version FROM schema_version').get().version, SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 7);
+  assert.equal(SCHEMA_VERSION, 9);
   assert.equal(db.prepare("SELECT pay_now FROM orders WHERE ref = 'DOD-OLD'").get().pay_now, 136.4, 'recorded amounts stay as they were');
   assert.equal(db.prepare("SELECT amount FROM payments WHERE id = 'pay_old'").get().amount, 136.4);
   applySchema(db, '2026-10-25T00:00:00.000Z');

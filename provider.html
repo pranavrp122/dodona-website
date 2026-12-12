@@ -228,9 +228,14 @@
             <ul class="p-events" id="p-events"><li class="d-muted">Messages load with JavaScript.</li></ul>
           </section>
           <section class="c-ctr c-s6" aria-labelledby="p-key-h">
-            <div class="c-ctr-h"><div><h2 id="p-key-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-key"/></svg>API key <span class="tag d-tag-demo">demo data</span></h2><p>Your neocloud signs its calls to Dodona with this key.</p></div>
-              <button type="button" class="btn btn-sm" data-act="api-key"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-rotate-ccw"/></svg><span>Regenerate</span></button></div>
-            <div class="c-ctr-b"><p id="p-key-state">The current key is never shown again after it is created.</p><div id="p-key-once" hidden></div></div>
+            <div class="c-ctr-h"><div><h2 id="p-key-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-key"/></svg>API keys <span class="tag d-tag-demo">demo data</span></h2><p>A secret key publishes your rates and capacity through the API at /v1. A publishable key can only quote, for pages you embed it in.</p></div></div>
+            <div class="c-ctr-b">
+              <div class="c-acts"><label class="visually-hidden" for="p-key-kind">Kind of key</label><select id="p-key-kind"><option value="secret">Secret key</option><option value="publishable">Publishable key</option></select>
+                <button type="button" class="btn btn-sm" data-act="api-key"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>Create test key</span></button></div>
+              <p class="fine" id="p-key-state">Each key is shown once, when it is created. Only test keys can be made while the platform runs on sample data.</p>
+              <div id="p-key-once" hidden></div>
+              <ul class="p-leases p-apikeys" id="p-keys"><li class="d-muted">Your API keys load with JavaScript.</li></ul>
+            </div>
           </section>
           <section class="c-ctr c-s6" aria-labelledby="p-hook-h">
             <div class="c-ctr-h"><div><h2 id="p-hook-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-webhook"/></svg>Webhook endpoint</h2><p>Where Dodona sends reservation requests.</p></div></div>

@@ -253,14 +253,14 @@ test('role gating: buyers cannot reach provider or admin routes, and each portal
     assert.equal((await provider.get(path)).status, 403, `provider ${path}`);
     assert.equal((await admin.get(path)).status, 200, `admin ${path}`);
   }
-  for (const [path, body] of [['/api/provider/api-key'], ['/api/provider/settings', { autoConfirm: false }], ['/api/admin/sync'], ['/api/admin/accounts', { email: 'x@y.example', password: 'longenough', company: 'X', role: 'buyer' }]]) {
+  for (const [path, body] of [['/api/provider/api-keys', { name: 'Mine' }], ['/api/provider/settings', { autoConfirm: false }], ['/api/admin/sync'], ['/api/admin/accounts', { email: 'x@y.example', password: 'longenough', company: 'X', role: 'buyer' }]]) {
     const response = await buyer.post(path, body);
     assert.equal(response.status, 403, path);
     assert.equal(response.data.error.code, 'forbidden');
   }
 });
 
-test('provider portal: capacity, contracts from both sides, settings and a mock API key shown once', async t => {
+test('provider portal: capacity, contracts from both sides, settings and a supplier API key shown once', async t => {
   const db = openDatabase(':memory:');
   const f = await setup(t, { db });
   const buyer = await f.as(BUYER);
@@ -279,11 +279,15 @@ test('provider portal: capacity, contracts from both sides, settings and a mock 
   assert.ok(contracts.floorsBought[0].value >= 0);
   assert.equal((await provider.post('/api/provider/settings', { webhookUrl: 'javascript:alert(1)' })).status, 400);
   assert.equal((await provider.post('/api/provider/settings', { webhookUrl: 'https://hooks.northwind.example/dodona' })).data.neocloud.webhookUrl, 'https://hooks.northwind.example/dodona');
-  const key = (await provider.post('/api/provider/api-key')).data;
-  assert.match(key.apiKey, /^dk_[a-f0-9]{48}$/);
-  assert.equal((await provider.get('/api/provider/settings')).data.neocloud.apiKeyLast4, key.last4);
-  const stored = JSON.stringify(all(db, 'SELECT * FROM neoclouds'));
-  assert.ok(!stored.includes(key.apiKey), 'only a hash of the key is kept');
+  const made = await provider.post('/api/provider/api-keys', { name: 'Ops', kind: 'secret' });
+  assert.equal(made.status, 201);
+  assert.match(made.data.secret, /^sk_test_[0-9A-Za-z]{40}$/);
+  assert.deepEqual((await provider.get('/api/provider/settings')).data.apiKeys.map(k => [k.id, k.last4, k.kind, k.mode]), [[made.data.key.id, made.data.secret.slice(-4), 'secret', 'test']]);
+  const stored = JSON.stringify([...all(db, 'SELECT * FROM neoclouds'), ...all(db, 'SELECT * FROM api_keys')]);
+  assert.ok(!stored.includes(made.data.secret), 'only a hash of the key is kept');
+  assert.equal((await provider.post('/api/provider/api-keys', { name: 'Live', mode: 'live' })).data.error.code, 'LIVE_KEYS_UNAVAILABLE');
+  assert.equal((await provider.post(`/api/provider/api-keys/${made.data.key.id}/revoke`)).status, 200);
+  assert.deepEqual((await provider.get('/api/provider/api-keys')).data.keys, []);
   const events = (await provider.get('/api/provider/events')).data.events;
   assert.ok(events.some(e => e.orderRef === order.ref && e.type === 'reservation.requested'));
   assert.ok(!events.some(e => e.orderRef === floor.order.ref), 'a floor bought from Helix is not on Northwind');

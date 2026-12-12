@@ -208,12 +208,13 @@ export function computeClassRows(classes) {
   });
 }
 
-export const COMPUTE_LEASE_HEADS = ['Lease', 'Account', 'Class', 'Status', ['Time left'], ['Paid'], 'Backend', 'Run', 'SSH target', 'Last checked'];
+export const COMPUTE_LEASE_HEADS = ['Lease', 'Account', 'Class', 'Status', ['Time left'], ['Paid'], ['Dodona fee'], 'Backend', 'Run', 'SSH target', 'Last checked'];
 const hoursLeft = seconds => `${(Math.max(0, seconds) / 3600).toFixed(1)} h`;
 export function computeLeaseRows(leases) {
   return leases.map(l => `<tr><th scope="row"><span class="d-mono">${esc(l.ref)}</span></th>${accountCell(l)}<td>${esc(l.label)}</td>
     <td>${statusPill(l.status)}${l.stopPending ? pill('triangle-alert', 'error', 'Stop owed') : ''}</td>
     <td class="r d-num">${esc(hoursLeft(l.secondsLeft))} of ${esc(l.hours)} h</td><td class="r d-num">${money(l.totalPaid)}</td>
+    <td class="r d-num">${money(l.platformFee)}<span class="d-sub">from the provider share</span></td>
     <td>${esc(l.backend === 'sample' ? 'Sample' : 'Main')}</td>
     <td class="d-mono">${esc(l.runRef || '—')}${l.attempts ? `<span class="d-sub">start ${esc(l.attempts)}</span>` : ''}</td>
     <td class="d-mono">${l.sshTarget ? esc(`${l.sshTarget.user}@${l.sshTarget.host}:${l.sshTarget.port}`) : '—'}</td><td>${esc(stamp(l.lastCheckedAt))}</td></tr>`);

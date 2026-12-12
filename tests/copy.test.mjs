@@ -153,7 +153,9 @@ const PROSE_TAGS = /<(p|h[1-3]|li|figcaption|dd|summary)\b[^>]*>([\s\S]*?)<\/\1>
 const NOT_PROSE = [/\b\d{1,2}:\d{2}\b/g, /\b[a-z][\w+.-]*:\/\/\S+/gi];
 const CLIENT_SOURCES = ['dashboard.js', 'dashboard-view.js', 'dashboard-platform.js', 'dashboard-charts.js', 'provider.js', 'provider-view.js', 'admin.js', 'admin-view.js',
   'platform-shell.js', 'platform-checkout.js', 'order.js', 'orders.js', 'offers.js', 'sign-in.js', 'checkout.js', 'market.js', 'lib/portfolio.mjs', 'lib/outbox.mjs', 'lib/orders.mjs',
-  'compute.js', 'compute-keys.js', 'lib/compute/api.mjs', 'lib/compute/api-keys.mjs', 'lib/compute/api-openapi.mjs', 'lib/compute/leases.mjs', 'lib/compute/classes.mjs', 'lib/compute/keys.mjs', 'lib/compute/routes.mjs', 'lib/compute/payment.mjs', 'lib/compute/dstack.mjs'];
+  'paper-order.js', 'demo-model.js', 'lib/booking/quote-terms.mjs', 'lib/booking/offline-quote.mjs',
+  'compute.js', 'compute-keys.js', 'lib/compute/api.mjs', 'lib/api/keys.mjs', 'lib/api/openapi.mjs', 'lib/api/errors.mjs', 'lib/api/dispatcher.mjs', 'lib/api/idempotency.mjs', 'lib/api/routes.mjs',
+  'lib/provider-api/routes.mjs', 'lib/provider-api/capacity.mjs', 'lib/provider-api/webhooks.mjs','lib/compute/leases.mjs', 'lib/compute/classes.mjs', 'lib/compute/keys.mjs', 'lib/compute/routes.mjs', 'lib/compute/payment.mjs', 'lib/compute/dstack.mjs'];
 
 const proseColon = text => NOT_PROSE.reduce((t, pattern) => t.replace(pattern, ''), text).match(/\S{0,40}:\s\S{0,40}/)?.[0];
 

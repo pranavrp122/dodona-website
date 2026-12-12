@@ -12,6 +12,7 @@ import { getPriceHistory } from './lib/prices.mjs';
 import { contractsDocument } from './lib/contracts.mjs';
 import { MONTHLY_GPU_HOURS } from './forms.js';
 import { quoteRoute } from './lib/pricing.mjs';
+import { openDatabase } from './lib/db.mjs';
 import { createMarketSource, handleMarket, handleMethodology } from './lib/market.mjs';
 import { createFormRoutes } from './lib/forms.mjs';
 import { handleGuide } from './lib/guides.mjs';
@@ -24,14 +25,15 @@ import { createAdminPortal } from './lib/admin-portal.mjs';
 import { createMirrorService } from './lib/crm-mirror.mjs';
 import { createComputeBackend, createSampleBackend, createBackendSet } from './lib/compute/backend.mjs';
 import { createComputeReconciler, RECONCILE_MS } from './lib/compute/routes.mjs';
-import { createComputeApi } from './lib/compute/api.mjs';
+import { createV1 } from './lib/api/routes.mjs';
+import { createWebhookWorker, WORKER_INTERVAL_MS } from './lib/provider-api/webhooks.mjs';
 // --- buyer pages (feature/platform-buyer) ---
 import { buyerPage, BUYER_ASSETS } from './lib/platform-pages.mjs';
 // --- end buyer pages ---
 
 const QUOTE_AUDIT_INTERVAL_MS = 15000;
 const dateOnly = iso => String(iso).slice(0, 10);
-const quoteSummary = ({ inputs, type, strike, premiumPerGpuHour }) => `Quote · ${inputs.gpu} × ${inputs.count} · ${dateOnly(inputs.start)} to ${dateOnly(inputs.end)} · ${type} $${Number(strike).toFixed(2)} · fee $${premiumPerGpuHour.toFixed(2)}/h`;
+const quoteSummary = ({ gpu, count, start, end, kind, strike, fee }) => `Quote · ${gpu} × ${count} · ${dateOnly(start)} to ${dateOnly(end)} · ${kind} $${Number(strike).toFixed(2)}${fee ? ` · fee $${fee.perGpuHour.toFixed(2)}/h` : ''}`;
 const compactUsd = v => `${v < 0 ? '−' : '+'}$${Math.round(Math.abs(v) / 1000).toLocaleString('en-US')}k`;
 const markSummary = portfolio => `Mark · ${portfolio.positions.filter(p => p.phase !== 'used').length} positions · net ${compactUsd(portfolio.kpis.netValue)} · Ornn ${dateOnly(portfolio.prices.asOf)}`;
 
@@ -45,6 +47,10 @@ const staticFiles = new Map([
   ['/checkout.js', ['checkout.js', 'text/javascript; charset=utf-8']],
   ['/paper-order.js', ['paper-order.js', 'text/javascript; charset=utf-8']],
   ['/demo-model.js', ['demo-model.js', 'text/javascript; charset=utf-8']],
+  // the pricing engine and its pure helpers, served as browser modules so the calculators price offline with the same code
+  ...['lib/engine/normal.mjs', 'lib/engine/capstrip.mjs', 'lib/engine/engine.mjs', 'lib/money.mjs', 'lib/booking/config.mjs',
+    'lib/booking/quote-terms.mjs', 'lib/booking/stand-ins.mjs', 'lib/booking/offline-quote.mjs'].map(path => [`/${path}`, [path, 'text/javascript; charset=utf-8']]),
+  ['/data/sample-posted-rates.json', ['data/sample-posted-rates.json', 'application/json; charset=utf-8']],
   ['/contracts.css', ['contracts.css', 'text/css; charset=utf-8']],
   ['/contracts.js', ['contracts.js', 'text/javascript; charset=utf-8']],
   ['/contract.js', ['contract.js', 'text/javascript; charset=utf-8']],
@@ -171,6 +177,11 @@ export function createApp({
   compute = createComputeBackend(process.env, { now }),
   sampleCompute = createSampleBackend(process.env, { now }),
   computeReconcileMs = process.env.VERCEL ? 0 : RECONCILE_MS,
+  // the webhook delivery timer; off on Vercel, where a supplier's own API calls deliver its pending events
+  webhookWorkerMs = process.env.VERCEL ? 0 : WORKER_INTERVAL_MS,
+  // injected only by tests (for example allowPrivateHosts for a local receiver); never read from the environment
+  webhookOptions = {},
+  extraApiRoutes = [],
 } = {}) {
   if (origin && new URL(origin).origin !== origin) throw new Error('APP_ORIGIN must be an exact origin without a path or trailing slash.');
   if (production && (!origin.startsWith('https://') || tokenSecret.length < 32)) throw new Error('Production requires an HTTPS APP_ORIGIN and a private WAITLIST_FORM_SECRET of at least 32 characters.');
@@ -215,7 +226,7 @@ export function createApp({
       if (at - (lastQuoteAudit.get(address) ?? -Infinity) < QUOTE_AUDIT_INTERVAL_MS) return;
       if (lastQuoteAudit.size > 1000) lastQuoteAudit.clear();
       lastQuoteAudit.set(address, at);
-      recordServerEvent('quote', quoteSummary(quote), { premiumTotal: quote.premiumTotal, method: quote.method, asOf: quote.asOf });
+      recordServerEvent('quote', quoteSummary(quote), { feeTotalMicro: quote.fee?.totalMicro ?? null, modelId: quote.modelId, paramsVersion: quote.paramsVersion, asOf: quote.asOf });
     } catch { /* the audit trail never breaks a quote */ }
   };
   const auditMark = page => {
@@ -236,10 +247,15 @@ export function createApp({
   const computeBackends = createBackendSet({ main: compute, sample: sampleCompute });
   const computeReconciler = createComputeReconciler({ backends: computeBackends, now, intervalMs: computeReconcileMs, logger });
   const demo = createPlatform({ db, enabled: platform, prices, now, limit, clientAddress, origin, production, logger, json, readJson, extraRoutes: platformRoutes, settle: settleAccount, mirror: crm, seedPassword, sessionSecret: tokenSecret, compute: computeBackends, computeReconciler });
+  // Public quotes (GET /api/quote, the MCP tools) are stored in the platform database, or in a private in-memory one when the platform is off.
+  let quoteStore = null;
+  const quoteDb = async () => (platform ? demo.boot() : (quoteStore ??= openDatabase(':memory:')));
   // a real backend may have machines running from before a restart, so its timer starts with the server
   if (demo.enabled && compute.kind !== 'simulated' && computeReconcileMs > 0) demo.boot().then(database => computeReconciler.start(database)).catch(() => logger.error('[compute] The demo database did not open, so the lease timer is off.'));
-  // Developer API (/v1): bearer API keys only, outside the cookie and origin checks of the platform router.
-  const computeApi = createComputeApi({ demo, compute: computeBackends, reconciler: computeReconciler, now, limit, origin, logger });
+  // Developer API (/v1): leases for buyers and the supplier endpoints, bearer API keys only, outside the cookie and origin
+  // checks of the platform router.
+  const webhooks = createWebhookWorker({ now, intervalMs: webhookWorkerMs, production, logger, ...webhookOptions });
+  const computeApi = createV1({ demo, compute: computeBackends, reconciler: computeReconciler, webhooks, now, limit, origin, logger, extraRoutes: extraApiRoutes });
   const adminPortal = createAdminPortal({ demo, mirror: crm, origin, settings: siteSettings, logger });
   const forms = createFormRoutes({ store: formStore, settings: siteSettings, origin, now, logger, issueToken, verifyToken, limit, clientAddress });
   async function isAvailable() {
@@ -301,7 +317,7 @@ export function createApp({
           if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) throw new RequestError(415, 'Content-Type must be application/json.');
           const body = await readJson(request);
           response.setHeader('Cache-Control', 'no-store');
-          return await handleMcp(request, response, body, { settings: siteSettings, origin, contractValues, secret: tokenSecret, now, address, getWaitlistStatus, joinWaitlist, logger });
+          return await handleMcp(request, response, body, { settings: siteSettings, origin, contractValues, secret: tokenSecret, now, address, getWaitlistStatus, joinWaitlist, logger, quoteDb });
         } catch (error) {
           if (error instanceof RequestError) return json(response, error.status, { jsonrpc: '2.0', id: null, error: { code: -32000, message: error.message, data: error.details } }, error.status === 429 ? { 'Retry-After': String(error.details.retryAfter || 60) } : {});
           throw error;
@@ -316,7 +332,13 @@ export function createApp({
       }
       if (url.pathname === '/healthz' && request.method === 'GET') return json(response, 200, { status: 'ok' });
       if (url.pathname === '/api/prices' && request.method === 'GET') return json(response, 200, await prices(), { 'Cache-Control': 'public, max-age=300' });
-      if (url.pathname === '/api/quote' && request.method === 'GET') { const quote = await quoteRoute(url, { prices, now }); if (quote.status === 200) auditQuote(request, quote.body); return json(response, quote.status, quote.body); }
+      if (url.pathname === '/api/quote' && request.method === 'GET') {
+        // every quote is stored, so the endpoint is rate limited like the other public reads
+        limit(clientAddress(request), 'quote', 120, 60000);
+        const quote = await quoteRoute(url, { db: quoteDb, now });
+        if (quote.status === 200) auditQuote(request, quote.body);
+        return json(response, quote.status, quote.body);
+      }
       if (url.pathname === '/api/market' && request.method === 'GET') return await handleMarket(url, response, market, json);
       if (url.pathname === '/methodology' && ['GET', 'HEAD'].includes(request.method)) return await handleMethodology(request, response, { settings: siteSettings, origin });
       if (await handleGuide(request, response, url, { settings: siteSettings, origin })) return;
@@ -441,7 +463,7 @@ export function createApp({
       response.end();
     }
   });
-  server.on('close', () => computeReconciler.stop());
+  server.on('close', () => { computeReconciler.stop(); webhooks.stop(); });
   server.requestTimeout = 10000;
   server.headersTimeout = 10000;
   server.keepAliveTimeout = 5000;

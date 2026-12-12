@@ -1,9 +1,11 @@
 /** Platform checkout: quantity, the full breakdown and a mock card form. The card goes only into the pay request body: never a URL, a log or storage. */
 import { escapeHtml as esc, windowLabel, utcStamp } from '/dashboard-view.js';
 import { api, startPage, toast, money, rate, kindPill, kindName, isFloor, isLock, breakEven } from '/platform-shell.js';
+import { ceilMicro } from '/lib/money.mjs';
+import { FEE_RATES } from '/lib/booking/config.mjs';
 
 const HOUR_MS = 3600000;
-const PLATFORM_SHARE = 0.15;
+const PLATFORM_SHARE = FEE_RATES.take;
 const DECLINES = {
   card_declined: 'The card was declined. Try 4242 4242 4242 4242 to see a successful payment.',
   insufficient_funds: 'The card was declined for insufficient funds. Try another test card.',
@@ -14,11 +16,12 @@ const page = { offer: null, order: null };
 
 const cents = v => Math.round(v * 100) / 100;
 
-// Before the order exists the breakdown is computed here from the offer; afterwards it is the server's.
+// Before the order exists the breakdown is estimated here from the offer's fee per GPU-hour, rounded as the engine
+// rounds (up to the micro-dollar, then up to the cent for the card); afterwards it is the server's.
 function estimate(offer, count) {
   const gpuHours = count * (Date.parse(offer.end) - Date.parse(offer.start)) / HOUR_MS;
   const lock = isLock(offer.kind);
-  const premiumTotal = lock ? 0 : cents(offer.premiumPerGpuHour * gpuHours);
+  const premiumTotal = lock ? 0 : Math.ceil(ceilMicro(offer.premiumPerGpuHour * gpuHours) / 1e4) / 100;
   return {
     premiumPerGpuHour: lock ? 0 : offer.premiumPerGpuHour, premiumTotal, platformFee: cents(premiumTotal * PLATFORM_SHARE),
     payNow: premiumTotal, computeCostIfUsed: cents(offer.strike * gpuHours),
@@ -29,6 +32,13 @@ function estimate(offer, count) {
 const termsOf = () => page.order || page.offer;
 const nothingToPay = () => breakdownOf().payNow === 0;
 const breakdownOf = () => (page.order ? page.order.breakdown || page.order : estimate(page.offer, Number($('co-count').value) || page.offer.minGpus));
+
+// A cap's fee split into the price cap and the capacity reservation, by the share its quote recorded.
+function feeParts(share, total) {
+  if (share == null) return [];
+  const capPart = cents(total * share);
+  return [['Price cap', money(capPart), '', 'is-sub'], ['Capacity reservation', money(cents(total - capPart)), '', 'is-sub']];
+}
 
 function lines() {
   const t = termsOf();
@@ -42,7 +52,8 @@ function lines() {
     ['Window', windowLabel(t.start, t.end), `${utcStamp(t.start)} to ${utcStamp(t.end)}`],
     [lock ? 'Fixed price' : isFloor(t.kind) ? 'Floor' : 'Cap', `${rate(t.strike)} per GPU-hour`, lock ? '' : 'Settles on the average daily index over the window'],
     ['GPU-hours', Math.round(b.gpuHours).toLocaleString('en-US')],
-    ...(lock ? [] : [['Premium', `${rate(b.premiumPerGpuHour)} × GPU-hours = ${money(b.premiumTotal)}`], ['of which Dodona platform fee (15%)', money(b.platformFee), '', 'is-sub']]),
+    ...(lock ? [] : [['Fee', `${rate(b.premiumPerGpuHour)} × GPU-hours = ${money(b.premiumTotal)}`], ...feeParts(t.priceCapShare, b.premiumTotal),
+      ['of which Dodona fee (15%)', money(b.platformFee), '', 'is-sub']]),
     [used, money(b.computeCostIfUsed), 'Not charged now'],
     ['Break-even', be.text],
     ['Pay now', b.payNow > 0 ? money(b.payNow) : 'Nothing', lock ? 'A fixed price has no premium. The compute bill comes at settlement.' : '', 'is-total'],
