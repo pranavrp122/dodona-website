@@ -12,7 +12,7 @@ const PROVIDER = 'ops@northwind.example';
 const ADMIN = 'admin@dodona.markets';
 const card = { number: '4242424242424242', expMonth: 12, expYear: 2030, cvc: '123', name: 'Sam Sample' };
 
-const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit'];
+const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit', '/team'];
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const ALLOWED_CLASS = /(?:^|-)(?:tag|pill|badge|banner)(?:-|$)|^c-demo$|^c-strip$|^p-clock/;
 

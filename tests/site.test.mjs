@@ -52,3 +52,34 @@ test('the How it works calculator loads from an external script the CSP allows',
   assert.ok(html.includes('id="paper-order"') && html.includes('id="co-buy"') && html.includes('id="co-dialog"'));
   assert.ok(html.split('<script').slice(1).every(tag => tag.split('>')[0].includes(' src=')), 'no inline scripts');
 });
+test('the team page is served, canonical, in the sitemap and linked from the public footers', async t => {
+  const canonical = 'https://dodona.example';
+  const f = await fixture({ origin: canonical });
+  t.after(() => f.cleanup());
+  for (const path of ['/team', '/team.html']) {
+    const response = await fetch(f.origin + path);
+    assert.equal(response.status, 200, path);
+    const html = await response.text();
+    assert.ok(html.includes(`rel="canonical" href="${canonical}/team"`), path);
+    assert.ok(html.includes('<title>Team — Dodona</title>'), path);
+    assert.equal(html.match(/<h1\b/g).length, 1, path);
+    assert.ok(!html.includes('<!-- CANONICAL -->'), `${path} went through renderPage`);
+  }
+  assert.ok((await (await fetch(f.origin + '/sitemap.xml')).text()).includes(`<loc>${canonical}/team</loc>`));
+  for (const path of ['/', '/signup', '/contact', '/rfq', '/team']) {
+    const html = await (await fetch(f.origin + path)).text();
+    const footer = html.slice(html.lastIndexOf('<footer'));
+    assert.ok(footer.includes('<a href="/team">Team</a>'), `${path} footer links to the team page`);
+  }
+});
+test('the team page names both founders and opens with the overview', async t => {
+  const f = await fixture();
+  t.after(() => f.cleanup());
+  const html = await (await fetch(f.origin + '/team')).text();
+  assert.ok(html.includes('Sourabh Velaga'));
+  assert.ok(html.includes('Pranav Patlola'));
+  assert.ok(html.includes('Dodona is building price caps for GPU rentals.'));
+  assert.ok(html.includes('<a href="/contact">write to the team</a>'));
+  assert.ok(html.includes('<a href="https://www.linkedin.com/in/sourabh-velaga/" rel="noopener noreferrer">LinkedIn</a>'));
+  assert.ok(html.includes('<a href="https://www.linkedin.com/in/pranav-patlola/" rel="noopener noreferrer">LinkedIn</a>'));
+});
