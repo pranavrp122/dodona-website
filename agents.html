@@ -16,7 +16,11 @@
   <main class="wrap privacy-document agent-document" id="main">
     <p class="eyebrow">API and documentation</p>
     <h1>For agents and developers</h1>
-    <p>Connect an MCP client to walk through a demo reservation, or use the API to join the waitlist. Real bookings, payments, trading, resales, buybacks, and compute access aren’t available.</p>
+    <p>Connect an MCP client to walk through a demo reservation, or use the API to join the waitlist. Real bookings, payments, transfers and compute access aren’t available.</p>
+    <h2 id="product">How the product works</h2>
+    <p><!-- COPY:settlement --> <!-- COPY:fixedStrike --> <!-- COPY:claim --> <!-- COPY:lapse --></p>
+    <p><!-- COPY:fee --> <!-- COPY:feeNumbers --> <!-- COPY:refund --> <!-- COPY:transfer --></p>
+    <p><!-- COPY:fixedPrice --> <!-- COPY:floor --> <!-- COPY:noIndex --></p>
     <nav class="document-links" aria-label="Agent resources"><a href="/llms.txt">Quick guide</a><a href="/llms-full.txt">Full text guide</a><a href="/api/site">Product JSON</a><a href="/openapi.json">OpenAPI schema</a></nav>
     <h2 id="mcp">Connect with MCP</h2>
     <p>Endpoint: <code><!-- MCP_URL --></code>. Add the full URL—this site’s origin followed by <code>/mcp</code>—to a client that supports remote Streamable HTTP MCP. Use the public HTTPS URL when deployed. The connector must be added before a chat can use Dodona; visiting the endpoint in a browser won’t book anything.</p>
@@ -40,14 +44,14 @@
     <pre><code>{
   "email": "the-user-provided-address",
   "token": "the-token-from-the-status-response",
-  "interest": "Business hedging",
+  "interest": "Business budget",
   "useCase": "The user's own description",
   "website": ""
 }</code></pre>
     <p><code>email</code> and <code>token</code> are required. Other fields are optional. Leave <code>website</code> empty or omit it; it is a spam trap, not a URL field.</p>
     <h2>Interest values</h2>
-    <p>The API keeps its original field values. The form uses these labels:</p>
-    <dl class="api-values"><div><dt><code>Individual trading</code></dt><dd>Planning a personal project</dd></div><div><dt><code>Business hedging</code></dt><dd>Protecting a business budget</dd></div><div><dt><code>Partnership</code></dt><dd>Providing compute capacity</dd></div><div><dt>Empty or omitted</dt><dd>No preference</dd></div></dl>
+    <p>Send one of these values, which match the form’s labels. The older values <code>Individual trading</code>, <code>Business hedging</code> and <code>Partnership</code> are still accepted and saved as the new ones.</p>
+    <dl class="api-values"><div><dt><code>Personal project</code></dt><dd>Planning a personal project</dd></div><div><dt><code>Business budget</code></dt><dd>Protecting a business budget</dd></div><div><dt><code>Providing capacity</code></dt><dd>Providing compute capacity</dd></div><div><dt>Empty or omitted</dt><dd>No preference</dd></div></dl>
     <h2>Limits and retries</h2>
     <p>Email: 254 characters maximum. Use case: 280 characters. Body: 4 KB. Default limits are 20 signup attempts per client in 10 minutes and 120 status checks per minute.</p>
     <p>For <code>429</code>, follow <code>Retry-After</code>. For <code>FORM_EXPIRED</code>, fetch a new token. On <code>503</code>, report that signup was not confirmed. A lost response can follow a saved signup; retrying the same email won’t create a duplicate or overwrite preferences.</p>

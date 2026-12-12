@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Neocloud integration guide — Dodona</title>
-  <meta name="description" content="How a neocloud connects to Dodona: one webhook endpoint, one API key, and the messages for reservations, usage, settlement and payouts.">
+  <meta name="description" content="How a neocloud connects to Dodona with test API keys and signed webhooks, publishes rates and capacity, books and delivers contracts and posts hourly usage.">
   <!-- CANONICAL -->
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <script src="/theme.js"></script>
@@ -38,137 +38,87 @@
     <header class="c-page-head">
       <nav class="c-crumbs" aria-label="Breadcrumb"><a href="/provider">Provider portal</a><span aria-hidden="true">/</span><span aria-current="page">Integration guide</span></nav>
       <h1>Connecting a neocloud to Dodona</h1>
-      <p class="g-lede">Buyers pay Dodona for a cap, a floor or a fixed price on GPU-hours. The compute itself comes from you. This page explains, in plain words, what Dodona sends you, what you send back, and how the money is worked out. You can follow every message in the provider portal.</p>
+      <p class="g-lede">Buyers pay Dodona one fee for a price cap on GPUs you supply, or agree a fixed price. The compute itself comes from you. This page explains what you call, what Dodona sends you and how the money is worked out. Everything runs in test mode with test keys while the platform uses sample data.</p>
       <div class="g-toc c-acts">
-        <a class="btn btn-sm" href="#needs">What you need</a><a class="btn btn-sm" href="#flow">The flow</a><a class="btn btn-sm" href="#messages">Messages</a><a class="btn btn-sm" href="#holds">Capacity holds</a><a class="btn btn-sm" href="#settlement">Settlement</a><a class="btn btn-sm" href="/provider#integration">See the live log</a>
+        <a class="btn btn-sm" href="#needs">What you need</a><a class="btn btn-sm" href="#flow">The flow</a><a class="btn btn-sm" href="#endpoints">Endpoints</a><a class="btn btn-sm" href="#webhooks">Webhooks</a><a class="btn btn-sm" href="#holds">Capacity</a><a class="btn btn-sm" href="#settlement">Settlement</a><a class="btn btn-sm" href="/provider#integration">See the live log</a>
       </div>
     </header>
 
     <section class="c-ctr g-sec" id="needs" aria-labelledby="g-needs">
       <h2 id="g-needs">What a neocloud needs</h2>
       <ol>
-        <li><b>One webhook endpoint.</b> An HTTPS address on your side. Dodona posts a JSON message to it whenever something about an order changes, such as a new reservation request.</li>
-        <li><b>One API key.</b> Dodona issues it to you once. You send it in the <code>Authorization: Bearer</code> header when you call Dodona back to confirm a reservation or report usage. You can replace it at any time from the portal; the old key stops working at once.</li>
+        <li><b>API keys.</b> Create them in the provider portal under Integration. A secret key (<code>sk_test_</code>) stays on your server and can call every supplier endpoint for your neocloud only. A publishable key (<code>pk_test_</code>) can only price and read quotes, so it can sit in a web page. Send a key in the <code>Authorization: Bearer</code> header. Only a hash is stored, and revoking a key stops it at once.</li>
+        <li><b>A webhook endpoint.</b> An HTTPS address on your side, up to five of them. Dodona posts a signed JSON event to it whenever one of your quotes or contracts changes.</li>
       </ol>
-      <p>That is all. There is no SDK to install and no change to how you run your clusters. Each message carries an <code>id</code>, so you can safely ignore one you have already handled, and your endpoint answers with HTTP 200 to say it received it.</p>
+      <p>There is no SDK to install and no change to how you run your clusters. Every POST that changes something takes an <code>Idempotency-Key</code> header, so a retry never books or claims twice. The full reference is the OpenAPI document at <a href="/v1/openapi.json">/v1/openapi.json</a>.</p>
     </section>
 
     <section class="c-ctr g-sec" id="flow" aria-labelledby="g-flow">
-      <h2 id="g-flow">The life of one order</h2>
+      <h2 id="g-flow">The life of one contract</h2>
       <ol class="g-flow">
-        <li><span class="g-dir">Dodona to you</span><span><code>reservation.requested</code> means a buyer has paid. Please hold this many GPUs of this type, in this region, for this window.</span></li>
-        <li><span class="g-dir">You to Dodona</span><span><code>reservation.confirmed</code> or <code>reservation.declined</code>. Confirming keeps the hold; declining releases it and the buyer is refunded through the escrow agent.</span></li>
-        <li><span class="g-dir">You to Dodona</span><span><code>delivery.started</code> means the window has opened and you have handed the GPUs to the buyer (or to whoever bought the hours from them).</span></li>
-        <li><span class="g-dir">You to Dodona</span><span><code>usage.reported</code> says how many GPU-hours were delivered, once a day. For a full day that is GPUs × 24 hours.</span></li>
-        <li><span class="g-dir">Dodona to you</span><span><code>settlement.computed</code> means the window has ended (Dodona notes <code>window.closed</code> internally) and the result is worked out on the window average of the daily index.</span></li>
-        <li><span class="g-dir">Dodona to you</span><span><code>invoice.issued</code> carries the compute bill for the hours, at the price the contract says.</span></li>
-        <li><span class="g-dir">Dodona to you</span><span><code>payout.issued</code> confirms money released to you by the escrow agent, such as your premium share or the compute bill.</span></li>
+        <li><span class="g-dir">You to Dodona</span><span><code>PUT /v1/rates</code> publishes your posted on-demand rate for a GPU model and region, at least once a day. <code>PUT /v1/capacity</code> says how many GPUs you can reserve on each day.</span></li>
+        <li><span class="g-dir">Buyer and Dodona</span><span>A buyer prices a cap through your Lock this rate widget or <code>POST /v1/quotes</code>, then books it. Dodona sends you <code>contract.booked</code>. The fee is held, part of your share is advanced to you, and the GPUs are reserved for every day of the window.</span></li>
+        <li><span class="g-dir">Holder to Dodona</span><span>The holder claims all or part of the GPUs by the claim-by date (<code>contract.claimed</code>). Unclaimed GPUs go back to your capacity and their fee is kept. With no claim at all the contract lapses (<code>contract.lapsed</code>) and the fee is released.</span></li>
+        <li><span class="g-dir">You to Dodona</span><span>At the window start you confirm access with <code>POST /v1/contracts/{id}/delivery</code> (<code>delivery.started</code>), or report that you cannot deliver (<code>delivery.failed</code>).</span></li>
+        <li><span class="g-dir">You to Dodona</span><span><code>POST /v1/usage</code> records each hour's available GPU-hours for the claimed GPUs, used or not (<code>usage.recorded</code>).</span></li>
+        <li><span class="g-dir">Dodona to you</span><span>After the window ends and the dispute window closes, the contract settles (<code>contract.settled</code>) and your money is released (<code>payout.released</code>).</span></li>
       </ol>
-      <p class="fine">If the holder resells the hours before the window, Dodona handles the listing and bids itself (<code>listing.created</code>, <code>bid.received</code>) and sends you <code>resale.completed</code> with the new buyer. You deliver to them the same way; nothing else changes for you.</p>
+      <p class="fine"><!-- COPY:transfer --> You get <code>contract.transferred</code> and deliver to the new holder the same way.</p>
     </section>
 
-    <section class="c-ctr g-sec" id="messages" aria-labelledby="g-msgs">
-      <h2 id="g-msgs">The messages, field by field</h2>
-      <p>Every message has the same envelope. <code>direction</code> says who sent it, <code>type</code> says what happened, and <code>payload</code> carries the details.</p>
+    <section class="c-ctr g-sec" id="endpoints" aria-labelledby="g-endpoints">
+      <h2 id="g-endpoints">The endpoints</h2>
+      <dl class="g-math">
+        <div><dt>Rates and capacity</dt><dd><code>PUT /v1/rates</code>, <code>PUT /v1/capacity</code> and <code>GET /v1/capacity</code>.</dd></div>
+        <div><dt>Quotes</dt><dd><code>POST /v1/quotes</code> and <code>GET /v1/quotes/{id}</code>, the only routes a publishable key can call. A quote shows the fee, how it splits and when it expires.</dd></div>
+        <div><dt>Contracts</dt><dd><code>POST /v1/contracts</code> books a quote for a named buyer account. <code>GET /v1/contracts</code> lists yours and <code>GET /v1/contracts/{id}</code> reads one.</dd></div>
+        <div><dt>For the holder</dt><dd><code>/claim</code>, <code>/cancel</code> and <code>/transfer</code> under <code>/v1/contracts/{id}</code>, and <code>POST /v1/transfers/{id}/accept</code> for the named account.</dd></div>
+        <div><dt>Delivery and usage</dt><dd><code>POST /v1/contracts/{id}/delivery</code> and <code>POST /v1/usage</code>.</dd></div>
+        <div><dt>Exposure</dt><dd><code>GET /v1/exposure</code> shows each day's reserved and claimed GPUs, capped notional, and the money held and released.</dd></div>
+        <div><dt>Webhooks and events</dt><dd><code>/v1/webhook_endpoints</code> to add, list and delete endpoints, and <code>GET /v1/events</code> to replay events after an outage.</dd></div>
+      </dl>
+      <p>Errors share one shape, <code>{ "error": { "code", "message", "param" } }</code>. A pricing or booking rule that is not met answers 422 with a code such as <code>RATE_STALE</code>, <code>QUOTE_EXPIRED</code> or <code>CAPACITY_UNAVAILABLE</code>. Money is whole micro-dollars in fields ending <code>_micro</code>, so $3.19 is <code>3190000</code>, and every time is ISO 8601 in UTC.</p>
+      <pre><code>curl -X PUT "$DODONA_URL/v1/rates" \
+  -H "Authorization: Bearer $DODONA_API_KEY" -H "Content-Type: application/json" \
+  -d '{ "gpu_model": "H100", "region": "US East", "rate_micro": 3190000 }'</code></pre>
+    </section>
+
+    <section class="c-ctr g-sec" id="webhooks" aria-labelledby="g-webhooks">
+      <h2 id="g-webhooks">Signed webhooks</h2>
+      <p>Each event is posted to every endpoint you have added. The <code>Dodona-Signature</code> header carries a timestamp and an HMAC-SHA256 of the timestamp and the raw body, made with your endpoint's secret. Check it against the raw body and refuse anything more than five minutes old. Answer with any 2xx. Anything else is retried with growing gaps for 24 hours, and the event id stays the same, so act on each id once.</p>
       <pre><code>{
-  "id": "evt_8f3c1a2b9d04e6f7",
-  "orderRef": "DOD-7Q4K2M",
-  "direction": "dodona_to_neocloud",
-  "type": "reservation.requested",
-  "httpStatus": 200,
-  "at": "2026-11-02T14:00:00.000Z",
-  "payload": { … }
+  "object": "event",
+  "id": "evt_a00ff82f1810092d5cd593c1",
+  "type": "contract.booked",
+  "created_at": "2026-10-23T12:00:00.000Z",
+  "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "booked", "gpus": 8, "cap_rate_micro": 3500000, … } }
 }</code></pre>
-
-      <h3>reservation.requested (Dodona to you)</h3>
-      <pre><code>{
-  "orderRef": "DOD-7Q4K2M",
-  "gpu": "H100",
-  "config": "SXM-IB",
-  "region": "US East",
-  "count": 64,
-  "start": "2026-11-16T00:00:00.000Z",
-  "end": "2026-11-30T00:00:00.000Z",
-  "kind": "cap",
-  "strike": 2.4
-}</code></pre>
-
-      <h3>reservation.confirmed (you to Dodona)</h3>
-      <pre><code>{
-  "orderRef": "DOD-7Q4K2M",
-  "gpu": "H100",
-  "config": "SXM-IB",
-  "region": "US East",
-  "count": 64,
-  "start": "2026-11-16T00:00:00.000Z",
-  "end": "2026-11-30T00:00:00.000Z",
-  "kind": "cap",
-  "strike": 2.4,
-  "holdId": "hold_DOD-7Q4K2M"
-}</code></pre>
-      <p>You repeat what you are holding and add your own <code>holdId</code>. A decline is <code>reservation.declined</code> with a short <code>reason</code>.</p>
-
-      <h3>usage.reported (you to Dodona, daily)</h3>
-      <pre><code>{
-  "orderRef": "DOD-7Q4K2M",
-  "periodStart": "2026-11-16T00:00:00.000Z",
-  "periodEnd": "2026-11-17T00:00:00.000Z",
-  "gpuHours": 1536,
-  "deliveredGpuHours": 1536,
-  "windowGpuHours": 21504
-}</code></pre>
-
-      <h3>settlement.computed (Dodona to you)</h3>
-      <pre><code>{
-  "orderRef": "DOD-7Q4K2M",
-  "settlement": {
-    "windowAvg": 2.62,
-    "strike": 2.4,
-    "hours": 21504,
-    "kind": "cap",
-    "premiumPaid": 3870.72,
-    "computedAt": "2026-11-30T00:00:00.000Z",
-    "computeBill": 51609.6,
-    "saving": 4730.88,
-    "payout": null,
-    "resaleProceeds": null,
-    "billedTo": "holder",
-    "netResult": 860.16
-  }
-}</code></pre>
-      <p>Here the average (2.62) ended above the cap (2.40), so the buyer is billed at the cap, 21,504 GPU-hours × $2.40 = $51,609.60, and saves $4,730.88 against the average.</p>
-
-      <h3>invoice.issued and payout.issued (Dodona to you)</h3>
-      <pre><code>{ "orderRef": "DOD-7Q4K2M", "amount": 51609.6, "billedTo": "holder", "dueAt": "2026-12-01T00:00:00.000Z", "through": "the escrow agent" }
-
-{ "orderRef": "DOD-7Q4K2M", "payoutId": "po_5c1e0a9b7d23f4e8", "direction": "buyer_to_neocloud", "amount": 51609.6, "through": "the escrow agent" }</code></pre>
-      <p class="fine">Amounts are US dollars rounded to cents; prices per GPU-hour have up to four decimals; every time is ISO 8601 in UTC.</p>
+      <p>The event types are <code>quote.created</code>, <code>contract.booked</code>, <code>contract.claimed</code>, <code>contract.cancelled</code>, <code>contract.lapsed</code>, <code>contract.transferred</code>, <code>delivery.started</code>, <code>delivery.failed</code>, <code>usage.recorded</code>, <code>contract.settled</code> and <code>payout.released</code>.</p>
     </section>
 
     <section class="c-ctr g-sec" id="holds" aria-labelledby="g-holds">
-      <h2 id="g-holds">How capacity holds work</h2>
+      <h2 id="g-holds">How capacity works</h2>
       <ul>
-        <li>You tell Dodona how many GPUs of each type you can offer in each region. The portal shows them as total, reserved and free.</li>
-        <li>When a request arrives, the GPUs it names are held at once, so the same capacity cannot be sold twice while you decide.</li>
-        <li>With <b>auto-confirm</b> on (the default), each request is confirmed automatically within the hour. With it off, the request waits in the portal until you confirm or decline.</li>
-        <li>Declining releases the hold straight away. The buyer's payment goes back through the escrow agent.</li>
-        <li>The hold ends when the window closes and the order settles.</li>
+        <li>You set the GPUs you can reserve for each GPU model, region and day.</li>
+        <li>A booking reserves every day of its window in one step, or none of them, so the same GPUs can never be sold twice. If any day lacks room, the booking is refused with <code>CAPACITY_UNAVAILABLE</code>.</li>
+        <li>A lapse, a cancellation and the unclaimed part of a claim give the GPUs back.</li>
+        <li>You cannot lower a day below what bookings already hold.</li>
       </ul>
     </section>
 
     <section class="c-ctr g-sec" id="settlement" aria-labelledby="g-settle">
-      <h2 id="g-settle">How settlement on the window average works</h2>
-      <p>Every contract settles on one number, the <b>average of the daily index over the delivery window</b>. A single expensive day cannot swing the result; the whole window counts. Index data is demonstration only.</p>
+      <h2 id="g-settle">How billing and settlement work</h2>
       <dl class="g-math">
-        <div><dt>Cap</dt><dd>The buyer pays the lower of the window average and the cap, per GPU-hour. That is your compute bill. If the average ends above the cap, the buyer saves the difference; as the seller of the cap you were paid a premium up front for giving that up.</dd></div>
-        <div><dt>Floor</dt><dd>If the window average ends below the floor, the holder receives the difference per GPU-hour from the matched buyer pool. Neoclouds usually buy floors to protect income on idle capacity.</dd></div>
-        <div><dt>Fixed price</dt><dd>The buyer pays the fixed price per GPU-hour whatever the average does. There is no premium and nothing to pay up front. The compute bill is settled at the end of the window.</dd></div>
+        <div><dt>Cap</dt><dd><!-- COPY:settlement --> <!-- COPY:fixedStrike --> <!-- COPY:claim --></dd></div>
+        <div><dt>Fixed price</dt><dd>Each claimed hour is billed at the fixed rate, with no fee. <!-- COPY:fixedPrice --></dd></div>
+        <div><dt>Floor</dt><dd><!-- COPY:floor --> A floor is never booked online.</dd></div>
       </dl>
       <h3>Who gets paid what</h3>
       <ul>
-        <li>Premiums split at payment, 85% to the neocloud and 15% to Dodona as the platform fee.</li>
-        <li>Compute bills are invoiced at settlement and paid one day later.</li>
-        <li>Everything moves through the escrow agent. Dodona never holds funds.</li>
+        <li><!-- COPY:fee --> <!-- COPY:feeNumbers --></li>
+        <li>The fee is held at booking. Part of your share is advanced to you at once, more as your record of clean deliveries grows, and the rest is released when the contract ends.</li>
+        <li>Compute is invoiced to the holder for the hours you made available, and paid out to you after Dodona’s share.</li>
+        <li>If you cannot deliver, the buyer gets back the fee for the undelivered hours and the extra cost of replacement GPUs, capped, both taken from what you would otherwise receive.</li>
       </ul>
       <div class="c-acts"><a class="btn btn-primary" href="/provider#integration">Open the message log</a><a class="btn" href="/provider">Back to the provider portal</a></div>
     </section>

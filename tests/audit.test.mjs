@@ -178,5 +178,5 @@ test('quotes are audited at most once per client every 15 seconds and marks once
   for (let i = 0; i < 2; i++) assert.equal((await fetch(`${origin}/api/portfolio`, { headers: { Cookie: cookie } })).status, 200);
   assert.equal(await count('mark'), marksBefore + 1);
   const [mark] = (await (await fetch(`${origin}/api/audit?kind=mark&limit=1`)).json()).entries;
-  assert.match(mark.summary, /^Mark · \d+ positions · net [+−]\$[\d,]+k · Ornn \d{4}-\d{2}-\d{2}$/);
+  assert.match(mark.summary, /^Mark · \d+ positions · net [+−]\$[\d,]+k · posted rates \d{4}-\d{2}-\d{2}$/);
 });

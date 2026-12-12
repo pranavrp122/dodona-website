@@ -1,5 +1,6 @@
 {
   "label": "sample posted rate",
+  "public_supplier": "nc_reference",
   "rates": [
     { "supplier_id": "nc_northwind", "gpu_model": "H100", "region": "US East", "rate_usd": 3.19 },
     { "supplier_id": "nc_northwind", "gpu_model": "H100", "region": "US West", "rate_usd": 3.19 },
@@ -11,6 +12,17 @@
     { "supplier_id": "nc_northwind", "gpu_model": "A100", "region": "US West", "rate_usd": 1.79 },
     { "supplier_id": "nc_helix", "gpu_model": "H100", "region": "Europe", "rate_usd": 3.19 },
     { "supplier_id": "nc_helix", "gpu_model": "H200", "region": "Europe", "rate_usd": 3.79 },
-    { "supplier_id": "nc_helix", "gpu_model": "B200", "region": "Europe", "rate_usd": 5.49 }
+    { "supplier_id": "nc_helix", "gpu_model": "B200", "region": "Europe", "rate_usd": 5.49 },
+    { "supplier_id": "nc_reference", "gpu_model": "H100", "region": "US East", "rate_usd": 3.19 },
+    { "supplier_id": "nc_reference", "gpu_model": "H100", "region": "US West", "rate_usd": 3.19 },
+    { "supplier_id": "nc_reference", "gpu_model": "H200", "region": "US East", "rate_usd": 3.79 },
+    { "supplier_id": "nc_reference", "gpu_model": "H200", "region": "US West", "rate_usd": 3.79 },
+    { "supplier_id": "nc_reference", "gpu_model": "B200", "region": "US East", "rate_usd": 5.49 },
+    { "supplier_id": "nc_reference", "gpu_model": "B200", "region": "US West", "rate_usd": 5.49 },
+    { "supplier_id": "nc_reference", "gpu_model": "A100", "region": "US East", "rate_usd": 1.79 },
+    { "supplier_id": "nc_reference", "gpu_model": "A100", "region": "US West", "rate_usd": 1.79 },
+    { "supplier_id": "nc_reference", "gpu_model": "H100", "region": "Europe", "rate_usd": 3.19 },
+    { "supplier_id": "nc_reference", "gpu_model": "H200", "region": "Europe", "rate_usd": 3.79 },
+    { "supplier_id": "nc_reference", "gpu_model": "B200", "region": "Europe", "rate_usd": 5.49 }
   ]
 }

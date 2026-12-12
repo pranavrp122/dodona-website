@@ -11,6 +11,9 @@ COPY --chown=node:node platform.css platform-shell.js sign-in.html sign-in.js of
 # --- activity log (feature/activity) ---
 COPY --chown=node:node activity.js ./
 # --- end activity log ---
+# the hosted booking page and the embeddable widget
+COPY --chown=node:node book.html book.js ./
+COPY --chown=node:node widget ./widget
 COPY --chown=node:node lib ./lib
 COPY --chown=node:node data ./data
 # The demo platform keeps its SQLite database here (DEMO_DB_FILE defaults to /app/data/demo.sqlite).

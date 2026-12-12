@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server.mjs';
 import { fallbackHistory } from '../lib/prices.mjs';
-import { createKalshiSource, createMarketSource, eventMonth, monthView, impliedCurve, indexTile, KALSHI_SERIES } from '../lib/market.mjs';
+import { createKalshiSource, createMarketSource, eventMonth, monthView, impliedCurve, indexTile, postedTiles, KALSHI_SERIES } from '../lib/market.mjs';
+import { readFlags } from '../lib/booking/config.mjs';
 import { listen, close } from './fixture.mjs';
 
 const settings = { operatorName: 'Test fixture operator', contactEmail: 'fixture@example.invalid', retentionDays: null };
@@ -113,15 +114,44 @@ test('the Kalshi source backs off on 429 and reports failures without throwing',
   assert.equal(failed.B200, null);
 });
 
-async function appWithStubs(t, fetchImpl, calls) {
+const LICENSED = Object.freeze({ INDEX_DISPLAY_LICENSED: true });
+
+// `priceCalls` counts index reads by the market source only; the platform may warm its own copy at boot.
+async function appWithStubs(t, fetchImpl, calls, { flags = LICENSED, priceCalls } = {}) {
   const prices = async () => fallbackHistory();
+  const marketPrices = async () => { priceCalls?.push(1); return fallbackHistory(); };
   const counted = async (...args) => { calls?.push(args[0]); return fetchImpl(...args); };
   const implied = createKalshiSource({ fetchImpl: counted, logger: quiet });
-  const server = createApp({ store: null, prices, siteSettings: settings, market: createMarketSource({ prices, implied }) });
+  const server = createApp({ store: null, prices, siteSettings: settings, market: createMarketSource({ prices: marketPrices, implied, flags }) });
   const origin = await listen(server);
   t.after(() => close(server));
   return origin;
 }
+
+test('with the index display flag off (the default), the strip shows posted rates and never reads the index or Kalshi', async t => {
+  assert.equal(readFlags({}).INDEX_DISPLAY_LICENSED, false);
+  const calls = [];
+  const priceCalls = [];
+  const origin = await appWithStubs(t, stubFetch({ KXB200MS: ladder('KXB200MS-26NOV') }), calls, { flags: readFlags({}), priceCalls });
+  for (const path of ['/api/market', '/api/market?implied=1']) {
+    const body = await (await fetch(origin + path)).json();
+    assert.equal(body.indexLicensed, false, path);
+    assert.deepEqual(body.index, {}, path);
+    assert.equal('implied' in body, false, path);
+    assert.deepEqual(Object.keys(body.posted), ['H100', 'H200', 'B200', 'A100']);
+    assert.equal(body.posted.H100.rate, 3.19);
+    assert.equal(body.futures.length, 3);
+    // the futures line names venues and products, not an index series
+    assert.doesNotMatch(JSON.stringify({ ...body, futures: [] }), /Ornn|index as of/i);
+  }
+  assert.equal(calls.length, 0, 'no Kalshi call');
+  assert.equal(priceCalls.length, 0, 'no index fetch');
+  assert.deepEqual(Object.keys(postedTiles()), ['H100', 'H200', 'B200', 'A100']);
+  const script = await (await fetch(origin + '/market.js')).text();
+  assert.match(script, /data\.indexLicensed\s*\n?\s*\?\s*`Ornn[^`]*index as of/, 'index wording appears only behind the flag');
+  assert.match(script, /: 'Sample posted rates from the reference supplier/);
+  assert.match(script, /if \(data\.indexLicensed\) renderTiles/);
+});
 
 test('GET /api/market leaves Kalshi out unless implied=1 is asked for', async t => {
   const calls = [];
@@ -131,6 +161,7 @@ test('GET /api/market leaves Kalshi out unless implied=1 is asked for', async t 
   assert.equal(response.headers.get('cache-control'), 'public, max-age=300');
   const body = await response.json();
   assert.equal(body.asOf, fallbackHistory().asOf);
+  assert.equal(body.indexLicensed, true);
   assert.deepEqual(Object.keys(body.index), ['H100', 'H200', 'B200', 'A100']);
   assert.equal('implied' in body, false);
   assert.equal(body.futures.length, 3);

@@ -36,17 +36,17 @@
     <p>A cap works like insurance on your hourly rate, though it is a pricing agreement and not an insurance policy. It is the only one of the three that protects you from rises while letting you benefit from falls.</p>
 
     <h2 id="cap">A worked example</h2>
-    <p>Say you need 100 H100 GPU-hours next month and today's rate is about $3 an hour. You pay $20 upfront for a $3.00 cap on that window.</p>
+    <p>Say you need <!-- EX:main.gpus --> H100s for one week next month, which is <!-- EX:main.gpu_hours --> GPU-hours, and the supplier’s posted rate is <!-- EX:main.posted_rate --> an hour. A cap at <!-- EX:main.cap_rate --> with a claim-by date <!-- EX:main.claim_lead_days --> days before the window costs a <!-- EX:main.fee_total --> fee upfront. You claim all <!-- EX:main.gpus --> GPUs.</p>
     <div class="guide-table-wrap"><table class="guide-table">
-      <thead><tr><th scope="col">What happens</th><th scope="col">Without protection</th><th scope="col">With a $3.00 cap</th></tr></thead>
+      <thead><tr><th scope="col">What happens</th><th scope="col">Without protection</th><th scope="col">With a cap at <!-- EX:main.cap_rate --></th></tr></thead>
       <tbody>
-        <tr><th scope="row">Price rises to $4/hour</th><td>$400</td><td>$300 + $20 fee = <strong>$320</strong></td></tr>
-        <tr><th scope="row">Price falls to $2/hour</th><td>$200</td><td>Rent elsewhere for $200 + $20 fee = <strong>$220</strong></td></tr>
-        <tr><th scope="row">Plans change, run cancelled</th><td>$0</td><td>$20, or less if you resell it</td></tr>
+        <tr><th scope="row">The rate rises to <!-- EX:main.rise.posted_rate --> an hour</th><td><!-- EX:main.rise.without_cap --></td><td><!-- EX:main.rise.compute --> + <!-- EX:main.fee_total --> fee = <strong><!-- EX:main.rise.total --></strong></td></tr>
+        <tr><th scope="row">The rate falls to <!-- EX:main.fall.posted_rate --> an hour</th><td><!-- EX:main.fall.without_cap --></td><td><!-- EX:main.fall.compute --> + <!-- EX:main.fee_total --> fee = <strong><!-- EX:main.fall.total --></strong></td></tr>
+        <tr><th scope="row">Plans change and you do not claim</th><td>Nothing</td><td>The <!-- EX:main.fee_total --> fee, which is kept</td></tr>
       </tbody>
     </table></div>
-    <p>At a larger scale: 64 H100s for one week is 10,752 GPU-hours. A $2.50 cap for a $0.25 per-hour fee costs $2,688 upfront. If that week averages $3.80, you pay $2.75 an hour all-in instead of $3.80, about $11,290 less than renting at the market price.</p>
-    <p class="mt-callout">Figures are examples to show how the arithmetic works, not quotes. Real fees depend on the GPU, the window and how much prices have been moving.</p>
+    <p><!-- COPY:settlement --> <!-- COPY:earlyClaim --> With the claim-by date <!-- EX:early_claim.claim_lead_days --> days before the window, the same cap costs <!-- EX:early_claim.fee_total -->.</p>
+    <p class="mt-callout">Figures from the pricing engine as of <!-- EX:as_of -->, to show how the arithmetic works, not quotes. Some model settings are not yet calibrated on real supplier data. Real fees depend on the GPU, the window and the claim-by date.</p>
 
     <h2 id="choose">How to choose</h2>
     <ul class="mt-list">
@@ -59,12 +59,12 @@
     <h2 id="faq">Questions</h2>
     <h3>What is a GPU-hour?</h3>
     <p>One GPU running for one hour. Eight GPUs for ten hours is 80 GPU-hours.</p>
-    <h3>What price does a cap settle against?</h3>
-    <p>Dodona caps settle on the average of a public daily GPU rental index over your window, so one unusual day can't trigger or dodge the payout. See the <a href="/methodology">methodology</a>.</p>
+    <h3>What rate does a cap bill at?</h3>
+    <p><!-- COPY:settlement --> <!-- COPY:fixedStrike --> <!-- COPY:noIndex --> See the <a href="/methodology">methodology</a>.</p>
     <h3>Do I get the GPUs, or only the price?</h3>
-    <p>Each Dodona agreement is tied to capacity from a GPU provider, so you can claim the compute at your price before the deadline. You can also leave it unused, or list it for another buyer.</p>
+    <p>Each Dodona agreement is tied to capacity from a GPU provider. <!-- COPY:claim --></p>
     <h3>What if I don't need it any more?</h3>
-    <p>An unused cap expires and the upfront fee is not refunded. Before the window starts you can try to sell it to another user.</p>
+    <p><!-- COPY:lapse --> <!-- COPY:refund --> <!-- COPY:transfer --></p>
 
     <section class="guide-cta" aria-labelledby="cta-title">
       <h2 id="cta-title">Plan your next GPU run</h2>

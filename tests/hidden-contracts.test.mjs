@@ -34,6 +34,23 @@ test('llms.txt and the sitemap list contract values when the flag is on', async 
   assert.equal((await fetch(f.origin + '/contracts')).status, 200);
 });
 
+test('with the flag on, the board and a contract page mark on posted rates and say nothing of an index', async t => {
+  const f = await fixture({ origin: canonical, contractValues: true });
+  t.after(() => f.cleanup());
+  const id = samples.contracts[0].id;
+  for (const path of ['/contracts', `/contracts/${id}`]) {
+    const html = await (await fetch(f.origin + path)).text();
+    assert.match(html, /posted rate/i, path);
+    assert.doesNotMatch(html, /Ornn|index as of|today's index|index-mark/i, path);
+  }
+  for (const path of ['/api/contracts', `/api/contracts/${id}`]) {
+    const body = await (await fetch(f.origin + path)).json();
+    assert.equal(body.prices.source, 'supplier_posted', path);
+    assert.equal(body.methodVersion, 'posted-rate-v1', path);
+    assert.doesNotMatch(JSON.stringify(body), /ornn|index-mark/i, path);
+  }
+});
+
 test('no public page links to the hidden contract values board', async t => {
   const f = await fixture({ origin: canonical });
   t.after(() => f.cleanup());

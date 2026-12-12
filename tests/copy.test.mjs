@@ -14,7 +14,7 @@ const card = { number: '4242424242424242', expMonth: 12, expYear: 2030, cvc: '12
 // a well-formed ed25519 public key (32 zero bytes); it is only parsed, never used to connect
 const SSH_KEY = `ssh-ed25519 ${Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32)]).toString('base64')} sam@laptop`;
 
-const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/compute', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit'];
+const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/compute', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit', '/book'];
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const ALLOWED_CLASS = /(?:^|-)(?:tag|pill|badge|banner)(?:-|$)|^c-demo$|^c-strip$|^p-clock/;
 
@@ -74,13 +74,14 @@ const jsonText = data => JSON.stringify(data).replace(/[\w.+-]+@[\w.-]+/g, '');
 
 async function setup(t) { const f = await platformFixture(); t.after(() => f.cleanup()); return f; }
 
-async function buyAndList(buyer) {
+// Books a cap, offers it to the seeded lender by direct transfer, then runs the clock past a claim reminder.
+async function buyAndTransfer(buyer) {
   const offer = (await buyer.get('/api/offers?kind=cap&gpu=H100&region=US+West')).data.offers[0];
   const order = (await buyer.post('/api/orders', { offerId: offer.id, count: 8 })).data.order;
   assert.equal((await buyer.post(`/api/orders/${order.ref}/pay`, { card })).status, 200);
+  const offered = await buyer.post(`/api/orders/${order.ref}/transfer`, { email: LENDER, price: 120 });
+  assert.equal(offered.status, 200, JSON.stringify(offered.data));
   await buyer.post('/api/demo/advance', { until: 'next-event' });
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/list`, { askPerHour: 3.5 })).status, 200);
-  await buyer.post('/api/demo/advance', { days: 1 });
   return order.ref;
 }
 
@@ -115,17 +116,19 @@ test('signed-in pages for the seeded buyer, lender, provider and admin read as t
 test('API answers a user reads carry no banned words: portfolio, orders, emails, statements and events', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
-  const listedRef = await buyAndList(buyer);
-  const refs = [...(await buyer.get('/api/orders')).data.orders.map(o => o.ref), listedRef];
+  const offeredRef = await buyAndTransfer(buyer);
+  const refs = (await buyer.get('/api/orders')).data.orders.map(o => o.ref);
+  assert.ok(refs.includes(offeredRef));
   await buyer.post('/api/compute/key', { publicKey: SSH_KEY });
   const { lease } = (await buyer.post('/api/compute/leases', { classKey: 'rtx5090-32', hours: 1, card })).data;
   assert.equal((await buyer.post(`/api/compute/leases/${lease.ref}/start`)).status, 200);
   const reads = [[buyer, '/api/portfolio'], [buyer, '/api/emails'], [buyer, '/api/statements'], [buyer, '/api/integration/events'], [buyer, '/api/compute'], [buyer, '/api/compute/quote?classKey=rtx5090-32&hours=2'], ...refs.map(ref => [buyer, `/api/orders/${ref}`])];
   const provider = await f.as(PROVIDER);
-  for (const path of ['/api/provider/orders', '/api/provider/overview', '/api/provider/settlements', '/api/provider/payouts', '/api/provider/events', '/api/emails']) reads.push([provider, path]);
-  reads.push([await f.as(LENDER), '/api/portfolio']);
-  const bids = (await buyer.get(`/api/orders/${listedRef}`)).data.bids;
-  assert.ok(bids.length && bids.every(bid => !BANNED.test(bid.bidder)), 'the bidder has a company name');
+  for (const path of ['/api/provider/orders', '/api/provider/overview', '/api/provider/exposure', '/api/provider/contracts', '/api/provider/settlements', '/api/provider/payouts', '/api/provider/events', '/api/emails']) reads.push([provider, path]);
+  const lender = await f.as(LENDER);
+  reads.push([lender, '/api/portfolio'], [lender, '/api/emails'], [buyer, '/api/transfers'], [lender, '/api/transfers']);
+  const { transfers } = (await buyer.get(`/api/orders/${offeredRef}`)).data;
+  assert.ok(transfers.length && transfers.every(t => t.to && !BANNED.test(t.to)), 'the named account has a company name');
   for (const [client, path] of reads) {
     const response = await client.get(path);
     assert.equal(response.status, 200, path);
@@ -155,7 +158,9 @@ const CLIENT_SOURCES = ['dashboard.js', 'dashboard-view.js', 'dashboard-platform
   'platform-shell.js', 'platform-checkout.js', 'order.js', 'orders.js', 'offers.js', 'sign-in.js', 'checkout.js', 'market.js', 'lib/portfolio.mjs', 'lib/outbox.mjs', 'lib/orders.mjs',
   'paper-order.js', 'demo-model.js', 'lib/booking/quote-terms.mjs', 'lib/booking/offline-quote.mjs',
   'compute.js', 'compute-keys.js', 'lib/compute/api.mjs', 'lib/api/keys.mjs', 'lib/api/openapi.mjs', 'lib/api/errors.mjs', 'lib/api/dispatcher.mjs', 'lib/api/idempotency.mjs', 'lib/api/routes.mjs',
-  'lib/provider-api/routes.mjs', 'lib/provider-api/capacity.mjs', 'lib/provider-api/webhooks.mjs','lib/compute/leases.mjs', 'lib/compute/classes.mjs', 'lib/compute/keys.mjs', 'lib/compute/routes.mjs', 'lib/compute/payment.mjs', 'lib/compute/dstack.mjs'];
+  'lib/provider-api/routes.mjs', 'lib/provider-api/capacity.mjs', 'lib/provider-api/webhooks.mjs','lib/compute/leases.mjs', 'lib/compute/classes.mjs', 'lib/compute/keys.mjs', 'lib/compute/routes.mjs', 'lib/compute/payment.mjs', 'lib/compute/dstack.mjs',
+  'lib/provider-api/quotes.mjs', 'lib/site-copy.mjs', 'lib/examples.mjs', 'lib/interests.mjs',
+  'lib/provider-api/contracts.mjs', 'lib/hosted-booking.mjs', 'book.js', 'widget/lock-rate.js'];
 
 const proseColon = text => NOT_PROSE.reduce((t, pattern) => t.replace(pattern, ''), text).match(/\S{0,40}:\s\S{0,40}/)?.[0];
 
@@ -203,11 +208,11 @@ test('prose on every served page uses no colon to introduce an explanation or a 
 test('email subjects and bodies for the seeded accounts read without prose colons', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
-  await buyAndList(buyer);
+  await buyAndTransfer(buyer);
   // Statement lines such as "Compute bill: $1,234.00" are a key and its value, not prose.
   const keyValue = line => /^[A-Z][A-Za-z ,'()-]{0,60}: \S/.test(line) && !/\. /.test(line);
   const pairs = [];
-  for (const email of [BUYER, PROVIDER]) {
+  for (const email of [BUYER, PROVIDER, LENDER]) {
     const { emails } = (await (await f.as(email)).get('/api/emails')).data;
     assert.ok(emails.length, `${email} has emails`);
     for (const { subject, body } of emails) {

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { platformFixture } from './fixture.mjs';
+import * as view from '../admin-view.js';
+import { STATUSES } from '../lib/orders.mjs';
 
 const ADMIN = 'admin@dodona.markets';
 const BUYER = 'demo@dodona.markets';
@@ -65,7 +67,7 @@ test('unconfigured, the status is honest and Sync now explains what is missing w
   assert.equal(status.data.lastRunAt, null);
   assert.deepEqual(status.data.missing, ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'DEMO_SUPABASE_MIRROR']);
   assert.ok(status.data.tables.accounts >= 4);
-  assert.ok(status.data.tables.orders >= 7);
+  assert.ok(status.data.tables.orders >= 6);
   for (const name of ['notes', 'payments', 'settlements']) assert.equal(typeof status.data.tables[name], 'number', name);
   const run = await admin.post('/api/admin/sync', {});
   assert.equal(run.status, 409);
@@ -106,4 +108,38 @@ test('a configured Sync now upserts the seeded CRM rows with no password hashes,
   assert.equal(status.data.configured, true);
   assert.equal(status.data.lastResult.ok, true);
   assert.ok(status.data.lastRunAt);
+});
+
+test('the order filter offers every contract status and the order table reads the contract statement', () => {
+  assert.deepEqual([...view.ORDER_STATUSES].sort(), [...STATUSES].sort());
+  for (const status of ['booked', 'claimed', 'delivery_failed', 'lapsed', 'transferred']) assert.doesNotMatch(view.statusPill(status), /i-info/, status);
+  const [row] = view.orderRows([{ ref: 'DOD-AAA111', status: 'settled', kind: 'cap', gpu: 'H100', count: 8, start: '2026-10-15T00:00:00Z', end: '2026-10-18T00:00:00Z', strike: 3.51, payNow: 344.48, settlement: { billedMicro: 1837440000 } }]);
+  assert.ok(row.includes('$1,837.44') && row.includes('$344.48'));
+  assert.ok(view.orderHeads(false).some(h => Array.isArray(h) && h[0] === 'Compute bill'));
+});
+
+test('money movements show the ledger words and sign, and events name their contract', () => {
+  const [inbound, outbound] = view.payoutRows([
+    { orderRef: 'DOD-AAA111', direction: 'Advance released to the supplier', amount: 105.74, paidAt: '2026-10-13T12:00:00Z' },
+    { orderRef: '<b>x</b>', direction: 'Fee held until delivery', amount: -497.62, paidAt: '2026-10-13T12:00:00Z' },
+  ]);
+  assert.ok(inbound.includes('Advance released to the supplier') && inbound.includes('is-gain') && inbound.includes('13 Oct 2026'));
+  assert.ok(outbound.includes('−$497.62') && outbound.includes('is-loss') && !outbound.includes('<b>'));
+  const [event] = view.eventRows([{ type: 'contract.booked', direction: 'dodona_to_neocloud', orderRef: null, httpStatus: 200, at: '2026-10-13T12:00:00Z', payload: { contract: { id: 'ct_abc' } } }]);
+  assert.ok(event.includes('ct_abc') && event.includes('Dodona to neocloud'));
+});
+
+test('an account detail carries ledger movements and supplier webhook events in the shapes the portal reads', async t => {
+  const f = await setup(t);
+  const admin = await f.as(ADMIN);
+  const { accounts } = (await admin.get('/api/admin/accounts')).data;
+  const buyer = (await admin.get(`/api/admin/accounts/${accounts.find(a => a.email === BUYER).id}`)).data;
+  assert.ok(buyer.payouts.length && buyer.payouts.every(p => typeof p.direction === 'string' && Number.isFinite(p.amount) && p.paidAt));
+  assert.ok(buyer.payouts.some(p => p.amount < 0 && /Fee held/.test(p.direction)), 'the buyer paid fees into escrow');
+  assert.ok(buyer.events.length && buyer.events.every(e => e.payload?.contract?.id));
+  const contractIds = new Set(buyer.orders.map(o => o.contractId));
+  assert.ok(buyer.events.every(e => contractIds.has(e.payload.contract.id)), 'each event belongs to one of the account orders');
+  const provider = (await admin.get(`/api/admin/accounts/${accounts.find(a => a.role === 'provider').id}`)).data;
+  assert.ok(provider.payouts.some(p => p.amount > 0 && /released to the supplier/i.test(p.direction)), 'releases to the supplier show as money in');
+  assert.ok(view.neocloudCard(provider.neocloud).includes('Northwind') && !view.neocloudCard(provider.neocloud).includes('Auto-confirm'));
 });

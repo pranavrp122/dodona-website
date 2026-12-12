@@ -1,4 +1,7 @@
-/** Market strip: index tiles with sparklines and futures status from /api/market; the Kalshi view only where the section has data-implied="true". */
+/**
+ * Market strip: posted-rate tiles and futures status from /api/market. Index tiles with sparklines, and the Kalshi view
+ * where the section has data-implied="true", appear only when the server says the index display is licensed.
+ */
 (() => {
   const REFRESH_MS = 5 * 60 * 1000;
   const TRADE_DATE_RETRY_MS = 15 * 1000;
@@ -37,7 +40,7 @@
       title.id = 'mk-title';
       titles.append(el('p', 'eyebrow', 'Market today'), title);
       const head = el('div', 'mk-head');
-      head.append(titles, marker(el('p', 'mk-asof', 'Ornn daily index · demonstration only; not licensed for commercial valuation'), 'asof'));
+      head.append(titles, marker(el('p', 'mk-asof', 'Supplier posted rates'), 'asof'));
       const futuresBox = marker(el('div', 'mk-futures'), 'futures');
       futuresBox.hidden = true;
       const lower = el('div', 'mk-lower');
@@ -104,6 +107,21 @@
       const readout = el('p', 'mk-readout', `Last ${tile.spark.length} index days to ${shortDate(tile.asOf)}`);
       readout.dataset.rest = readout.textContent;
       card.append(head, price, changes, sparkline(gpu, tile, readout), readout);
+      return card;
+    }));
+  }
+
+  // Without a licensed index the tiles are the reference supplier's posted rates, with no series.
+  function renderPosted(container, posted) {
+    const entries = Object.entries(posted || {});
+    if (!entries.length) return container.replaceChildren(el('p', 'mk-fallback', 'Posted rates are unavailable right now.'));
+    container.replaceChildren(...entries.map(([gpu, tile]) => {
+      const card = el('article', 'mk-tile');
+      const head = el('div', 'mk-tile-head');
+      head.append(el('h3', 'mk-gpu', gpu), el('span', 'mk-vol', tile.region));
+      const price = el('p', 'mk-price');
+      price.append(money(tile.rate), el('small', null, '/GPU-h'));
+      card.append(head, price, el('p', 'mk-readout', tile.label));
       return card;
     }));
   }
@@ -183,15 +201,18 @@
       const response = await fetch(withImplied ? '/api/market?implied=1' : '/api/market', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
-      renderTiles(parts.tiles, data.index || {});
-      if (parts.implied && data.implied) {
+      if (data.indexLicensed) renderTiles(parts.tiles, data.index || {});
+      else renderPosted(parts.tiles, data.posted);
+      if (parts.implied && data.indexLicensed && data.implied) {
         renderImplied(parts.implied, data.implied);
         clearTimeout(retryTimer);
         // Trade dates fill in on the server shortly after the first request; ask once more for them.
         if (data.implied.tradeDates === 'pending') retryTimer = setTimeout(load, TRADE_DATE_RETRY_MS);
       }
       renderFutures(parts.futures, data.futures || []);
-      parts.asOf.textContent = `Ornn daily index · demonstration only; not licensed for commercial valuation · as of ${shortDate(data.asOf)}${data.live ? '' : ' (saved copy)'}`;
+      parts.asOf.textContent = data.indexLicensed
+        ? `Ornn daily index · display only, never used to price or bill · index as of ${shortDate(data.asOf)}${data.live ? '' : ' (saved copy)'}`
+        : 'Sample posted rates from the reference supplier · the rate a capped hour is compared with';
     } catch {
       if (!parts.tiles.querySelector('.mk-tile')) parts.tiles.replaceChildren(el('p', 'mk-fallback', 'Market data could not load. It retries every 5 minutes.'));
     }

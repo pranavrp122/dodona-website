@@ -1,4 +1,4 @@
-/** Provider portal: account gate, hash routes, demo clock, reservation decisions, contracts what-if, statements and the integration log. All data comes from the same-origin platform API. */
+/** Provider portal: account gate, hash routes, demo clock, capacity, fee held and released, advance tier, contracts by stage, exposure by day, statements and the integration log. All data comes from the same-origin platform API. */
 import * as v from '/provider-view.js';
 import { mountShell, fmtDate, wireNavMore } from '/platform-shell.js';
 
@@ -9,8 +9,8 @@ const URL_MAX = 300;
 const EVENTS_SHOWN = 30;
 
 const state = {
-  account: null, screen: 'overview', overview: null, orders: { incoming: [], active: [], settled: [] },
-  contracts: [], settlements: [], payouts: [], events: [], settings: {}, armed: null,
+  account: null, screen: 'overview', overview: null, orders: { booked: [], active: [], closed: [] },
+  contracts: [], exposure: [], settlements: [], payouts: [], events: [], settings: {}, armed: null,
 };
 
 class ApiError extends Error {
@@ -73,15 +73,16 @@ function showGate(account, platformOff) {
 const settled = async promise => { try { return await promise; } catch (error) { if (error.status === 401) location.assign('/sign-in'); return null; } };
 
 async function loadAll() {
-  const [overview, orders, contracts, settlementsData, payouts, events, settings] = await Promise.all([
-    settled(api('/api/provider/overview')), settled(api('/api/provider/orders')), settled(api('/api/provider/contracts')),
+  const [overview, orders, contracts, exposure, settlementsData, payouts, events, settings] = await Promise.all([
+    settled(api('/api/provider/overview')), settled(api('/api/provider/orders')), settled(api('/api/provider/contracts')), settled(api('/api/provider/exposure')),
     settled(api('/api/provider/settlements')), settled(api('/api/provider/payouts')), settled(api('/api/provider/events')),
     settled(api('/api/provider/settings')),
   ]);
   if (overview) state.overview = v.normalizeOverview(overview);
   if (orders) state.orders = v.bucketOrders(orders);
   if (contracts) state.contracts = v.normalizeContracts(contracts);
-  if (settlementsData) state.settlements = settlementsData.settlements ?? [];
+  if (exposure) state.exposure = v.normalizeExposure(exposure);
+  if (settlementsData) state.settlements = v.normalizeContracts(settlementsData);
   if (payouts) state.payouts = payouts.payouts ?? [];
   if (events) state.events = events.events ?? [];
   if (settings) state.settings = v.normalizeSettings(settings);
@@ -101,59 +102,43 @@ function renderTop() {
   // The demo clock and account chip are the shared console shell, mounted once; later loads only refresh the date.
   if (!state.shell) { state.shell = true; mountShell(a, { onChange: () => refreshAll() }); }
   else if ($('p-clock-date')) $('p-clock-date').textContent = fmtDate(a.demoNow);
-  const pending = state.orders.incoming.length;
-  $('p-badge').textContent = String(pending);
-  $('p-badge').hidden = !pending;
+  // contracts booked and still waiting for the buyer's claim
+  const booked = state.orders.booked.length;
+  $('p-badge').textContent = String(booked);
+  $('p-badge').hidden = !booked;
 }
 
 const kv = rows => rows.map(([k, val]) => `<div><dt>${esc(k)}</dt><dd>${esc(val ?? '—')}</dd></div>`).join('');
-const autoConfirm = () => (state.settings.autoConfirm ?? state.account?.autoConfirm ?? true) !== false;
 
 function renderOverview() {
   const o = state.overview;
   if (!o) return;
   fill('p-capacity', v.capacityRows(o.capacity));
+  fill('p-fees', v.feeSplit(o.fees));
   fill('p-income', v.incomeList(o.income));
-  fill('p-next', v.deliveryList(o.nextDeliveries.length ? o.nextDeliveries : state.orders.active.filter(x => x.status === 'reserved')));
-  $('p-pending').textContent = String(state.orders.incoming.length || o.pending);
-  const auto = autoConfirm();
-  $('p-pending-note').textContent = auto
-    ? 'Auto-confirm is on, so requests confirm automatically within the hour.'
-    : 'Auto-confirm is off, so each request waits for your Confirm or Decline.';
+  fill('p-next', v.deliveryList(o.nextDeliveries));
+  fill('p-tier', v.advanceTierHtml(o.advanceTier));
+  $('p-pending-note').textContent = o.awaitingClaim
+    ? `${o.awaitingClaim} booked contract${o.awaitingClaim === 1 ? ' is' : 's are'} waiting for the buyer's claim.`
+    : 'No booked contract is waiting for a claim.';
   const cloud = o.neocloud || state.account.neocloud || {};
   const regions = [...new Set(o.capacity.map(c => c.region).filter(Boolean))].join(', ') || '—';
   const total = o.capacity.reduce((sum, c) => sum + c.total, 0);
-  fill('p-cloud', kv([['Name', cloud.name || state.account.company], ['Regions', regions], ['GPUs listed', v.int(total)], ['Auto-confirm', auto ? 'On' : 'Off'], ['Webhook', state.settings.webhookUrl || 'Not set']]));
+  fill('p-cloud', kv([['Name', cloud.name || state.account.company], ['Regions', regions], ['GPUs listed', v.int(total)],
+    ['Clean deliveries', v.int(o.advanceTier.cleanDeliveries)], ['Webhook', state.settings.webhookUrl || 'Not set']]));
 }
 
 function renderOrders() {
-  const { incoming, active, settled: done } = state.orders;
-  fill('p-incoming', v.incomingRows(incoming)); count('p-in-count', incoming.length);
+  const { booked, active, closed } = state.orders;
+  fill('p-incoming', v.bookedRows(booked)); count('p-in-count', booked.length);
   fill('p-active', v.activeRows(active)); count('p-act-count', active.length);
-  fill('p-settled', v.settledRows(done)); count('p-set-count', done.length);
+  fill('p-settled', v.closedRows(closed)); count('p-set-count', closed.length);
 }
 
 function renderContracts() {
   fill('p-contracts', v.contractRows(state.contracts));
   count('p-con-count', state.contracts.length);
-  const strikes = state.contracts.map(c => c.strike).filter(s => s > 0);
-  const input = $('p-wi-in');
-  if (strikes.length && !input.dataset.ready) {
-    const lo = Math.min(...strikes), hi = Math.max(...strikes);
-    input.min = Math.max(0.05, lo * 0.4).toFixed(2);
-    input.max = (hi * 1.8).toFixed(2);
-    const expected = state.contracts.map(c => c.expectedAvg).filter(Number.isFinite);
-    input.value = (expected.length ? expected.reduce((a, b) => a + b, 0) / expected.length : (lo + hi) / 2).toFixed(2);
-    input.dataset.ready = '1';
-  }
-  renderWhatIf();
-}
-
-function renderWhatIf() {
-  const avg = Number($('p-wi-in').value);
-  $('p-wi-out').textContent = v.rate(avg);
-  $('p-wi-in').setAttribute('aria-valuetext', `${v.rate(avg)} window average`);
-  fill('p-wi-sum', v.whatIfSummary(state.contracts, avg));
+  fill('p-exposure', v.exposureRows(state.exposure));
 }
 
 function renderMoney() {
@@ -172,7 +157,7 @@ function renderIntegration() {
 }
 
 function renderSettings() {
-  $('p-auto').checked = autoConfirm();
+  fill('p-tiers', v.tierRows(state.overview?.advanceTier.tiers ?? []));
   const a = state.account;
   fill('p-company', kv([['Company', a.company], ['Contact email', a.email], ['Role', 'Provider'], ['Neocloud', a.neocloud?.name || a.company], ['KYB', a.kyb || 'pending'], ['Stage', a.stage || 'demo']]));
 }
@@ -225,16 +210,6 @@ async function refreshAll() {
   await loadAll();
 }
 
-async function onDecision(button) {
-  const { act, ref } = button.dataset;
-  if (act === 'decline' && !armed(button, 'Click again to decline')) return;
-  await busy(button, async () => {
-    await api(`/api/provider/orders/${encodeURIComponent(ref)}/${act}`, { method: 'POST', body: {} });
-    toast(act === 'confirm' ? `${ref} confirmed. The capacity is held and Dodona was told.` : `${ref} declined. The capacity is released and the buyer is refunded through escrow.`);
-    await loadAll();
-  });
-}
-
 async function reloadKeys() {
   const settings = await settled(api('/api/provider/settings'));
   if (settings) { state.settings = v.normalizeSettings(settings); renderIntegration(); }
@@ -283,7 +258,6 @@ async function onClick(event) {
   const target = event.target.closest('button');
   if (!target) return;
   const act = target.dataset.act;
-  if (act === 'confirm' || act === 'decline') return onDecision(target);
   if (act === 'api-key') return onApiKey(target);
   if (act === 'revoke-key') return onRevokeKey(target);
   if (act === 'csv') return downloadCsv();
@@ -321,18 +295,9 @@ async function onSubmit(event) {
   catch (error) { $('p-hook-err').textContent = error.message; }
 }
 
-async function onChange(event) {
-  if (event.target.id !== 'p-auto') return;
-  const on = event.target.checked;
-  try { await saveSettings({ autoConfirm: on }, on ? 'Auto-confirm on.' : 'Auto-confirm off. New requests wait in Orders.'); }
-  catch (error) { event.target.checked = !on; toast(error.message); }
-}
-
 /* ---------- start ---------- */
 function wire() {
   document.addEventListener('submit', onSubmit);
-  document.addEventListener('change', onChange);
-  $('p-wi-in').addEventListener('input', renderWhatIf);
   window.addEventListener('hashchange', route);
   // Coming back from the buyer's tab shows what their clock did meanwhile.
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshAll().catch(() => {}); });

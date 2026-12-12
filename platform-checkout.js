@@ -1,6 +1,6 @@
-/** Platform checkout: quantity, the full breakdown and a mock card form. The card goes only into the pay request body: never a URL, a log or storage. */
+/** Platform checkout: quantity, the full breakdown (a cap's fee, or the deposit a fixed price takes now) and a test card form. The card goes only into the pay request body: never a URL, a log or storage. */
 import { escapeHtml as esc, windowLabel, utcStamp } from '/dashboard-view.js';
-import { api, startPage, toast, money, rate, kindPill, kindName, isFloor, isLock, breakEven } from '/platform-shell.js';
+import { api, startPage, toast, money, rate, kindPill, kindName, isLock, breakEven } from '/platform-shell.js';
 import { ceilMicro } from '/lib/money.mjs';
 import { FEE_RATES } from '/lib/booking/config.mjs';
 
@@ -22,9 +22,11 @@ function estimate(offer, count) {
   const gpuHours = count * (Date.parse(offer.end) - Date.parse(offer.start)) / HOUR_MS;
   const lock = isLock(offer.kind);
   const premiumTotal = lock ? 0 : Math.ceil(ceilMicro(offer.premiumPerGpuHour * gpuHours) / 1e4) / 100;
+  // a fixed price takes its deposit at booking instead of a fee
+  const deposit = lock ? cents((offer.depositPerGpu ?? 0) * count) : 0;
   return {
     premiumPerGpuHour: lock ? 0 : offer.premiumPerGpuHour, premiumTotal, platformFee: cents(premiumTotal * PLATFORM_SHARE),
-    payNow: premiumTotal, computeCostIfUsed: cents(offer.strike * gpuHours),
+    payNow: lock ? deposit : premiumTotal, computeCostIfUsed: cents(offer.strike * gpuHours),
     breakEven: breakEven(offer.kind, offer.strike, offer.premiumPerGpuHour).value, gpuHours,
   };
 }
@@ -45,18 +47,19 @@ function lines() {
   const b = breakdownOf();
   const lock = isLock(t.kind);
   const be = breakEven(t.kind, t.strike, b.premiumPerGpuHour ?? t.premiumPerGpuHour);
-  const used = lock ? 'Compute bill at the fixed price' : isFloor(t.kind) ? 'Floor revenue if the window average is below it' : 'Compute bill if you use every hour at the cap';
+  const used = lock ? 'Compute bill at the fixed price' : 'Compute bill if you claim and use every hour at the cap';
   return [
     ['Neocloud', t.neocloud?.name || 'Partner neocloud', t.region],
     ['Compute', `${Number(page.order?.count ?? $('co-count').value).toLocaleString('en-US')} × ${t.gpu}${t.config ? ` · ${t.config}` : ''}`],
     ['Window', windowLabel(t.start, t.end), `${utcStamp(t.start)} to ${utcStamp(t.end)}`],
-    [lock ? 'Fixed price' : isFloor(t.kind) ? 'Floor' : 'Cap', `${rate(t.strike)} per GPU-hour`, lock ? '' : 'Settles on the average daily index over the window'],
+    [lock ? 'Fixed price' : 'Cap', `${rate(t.strike)} per GPU-hour`, lock ? 'Both sides committed at booking' : "Each hour bills at the lower of the cap and the supplier's posted rate"],
     ['GPU-hours', Math.round(b.gpuHours).toLocaleString('en-US')],
-    ...(lock ? [] : [['Fee', `${rate(b.premiumPerGpuHour)} × GPU-hours = ${money(b.premiumTotal)}`], ...feeParts(t.priceCapShare, b.premiumTotal),
-      ['of which Dodona fee (15%)', money(b.platformFee), '', 'is-sub']]),
+    ...(lock ? [['Deposit', money(b.payNow), 'Held until delivery and credited against the compute bill']]
+      : [['Fee', `${rate(b.premiumPerGpuHour)} × GPU-hours = ${money(b.premiumTotal)}`], ...feeParts(t.priceCapShare, b.premiumTotal),
+        ['of which Dodona fee (15%)', money(b.platformFee), '', 'is-sub']]),
     [used, money(b.computeCostIfUsed), 'Not charged now'],
     ['Break-even', be.text],
-    ['Pay now', b.payNow > 0 ? money(b.payNow) : 'Nothing', lock ? 'A fixed price has no premium. The compute bill comes at settlement.' : '', 'is-total'],
+    ['Pay now', b.payNow > 0 ? money(b.payNow) : 'Nothing', lock ? 'A fixed price takes its deposit now. The compute bill comes as the hours are delivered.' : 'The fee is non-refundable unless the contract schedule says otherwise', 'is-total'],
   ];
 }
 
@@ -66,23 +69,25 @@ function renderSummary() {
   $('co-kind').innerHTML = kindPill(t.kind);
   $('co-sum-sub').textContent = page.order ? `Order ${page.order.ref} · awaiting payment` : 'Estimate from the offer; confirmed when the order is placed.';
   $('co-lines').innerHTML = rows.map(([term, value, note, cls]) => `<div${cls ? ` class="${cls}"` : ''}><dt>${esc(term)}${note ? `<small>${esc(note)}</small>` : ''}</dt><dd>${esc(value)}</dd></div>`).join('');
-  $('co-sum-foot').textContent = isFloor(t.kind)
-    ? 'A price floor pays you the difference when the window average ends below the floor, from the matched buyer pool. Usually bought by providers.'
-    : isLock(t.kind) ? 'A fixed price bills every hour at the set price, whatever the index does.' : 'A price cap bills the lower of the window average and the cap for each GPU-hour you use.';
+  $('co-sum-foot').textContent = isLock(t.kind)
+    ? 'A fixed price bills every delivered hour at the set price. Its deposit is taken now and held until delivery.'
+    : 'Claim all or part of the GPUs by the claim-by date. Each claimed hour bills at the lower of the cap and the supplier’s posted rate. Whatever you do not claim lapses and its fee is kept.';
   renderPayment();
 }
 
-// A fixed price has nothing to pay now, so the card form gives way to a plain confirm button.
+// With nothing to pay now, the card form gives way to a plain confirm button.
 function renderPayment() {
   const free = nothingToPay();
+  const lock = isLock(termsOf().kind);
   $('co-card').hidden = free;
   $('co-none').hidden = !free;
   $('co-pay-t').textContent = free ? '2 · Confirm' : '2 · Pay by card';
   $('co-pay-p').textContent = free ? 'Nothing is charged today.' : 'The card number is never stored; only the brand and last four digits are kept.';
   $('co-pay-fine').textContent = free
-    ? 'The compute bill is paid through the escrow agent at settlement. Dodona never holds funds.'
-    : 'Paid through the escrow agent. Dodona never holds funds. The premium goes 85% to the neocloud and 15% to Dodona.';
-  $('co-pay-lbl').textContent = free ? 'Confirm order' : `Pay ${money(breakdownOf().payNow)}`;
+    ? 'The compute bill is paid through the escrow agent as the hours are delivered. Dodona never holds funds.'
+    : lock ? 'Paid through the escrow agent and held until delivery. Dodona never holds funds.'
+      : 'Paid through the escrow agent and held until delivery, then released to the supplier. Dodona never holds funds. The buyer pays one fee, and Dodona’s share comes out of what the supplier receives.';
+  $('co-pay-lbl').textContent = free ? 'Confirm order' : `Pay ${money(breakdownOf().payNow)}${lock ? ' deposit' : ''}`;
 }
 
 function renderQuantity() {
@@ -180,6 +185,10 @@ async function load() {
       page.order = order;
     } else if (offerId) {
       page.offer = (await api(`/api/offers/${encodeURIComponent(offerId)}`)).offer;
+      if (page.offer.bookable === false) {
+        $('co-load-err').innerHTML = 'A price floor is indicative only and cannot be booked yet.&nbsp;<a href="/rfq">Send a quote request</a>';
+        return;
+      }
     } else {
       $('co-load-err').textContent = 'Pick an offer first.';
       return;
@@ -190,7 +199,9 @@ async function load() {
   }
   const t = termsOf();
   $('co-title').textContent = `${kindName(t.kind)} · ${t.gpu} · ${windowLabel(t.start, t.end)}`;
-  $('co-sub').textContent = `${t.neocloud?.name || 'Partner neocloud'} · ${t.region}. ${nothingToPay() ? 'Review the terms, pick the quantity and confirm. Nothing is charged today.' : 'Review the terms, pick the quantity and pay by card.'}`;
+  const how = nothingToPay() ? 'Review the terms, pick the quantity and confirm. Nothing is charged today.'
+    : isLock(t.kind) ? 'Review the terms, pick the quantity and pay the deposit by card. A fixed price takes its deposit now.' : 'Review the terms, pick the quantity and pay the fee by card.';
+  $('co-sub').textContent = `${t.neocloud?.name || 'Partner neocloud'} · ${t.region}. ${how}`;
   $('co-body').hidden = false;
   renderQuantity();
   renderSummary();

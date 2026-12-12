@@ -8,7 +8,7 @@
   <meta name="description" content="Lock in a rental price for your next GPU run. Use it if costs rise, or choose cheaper compute elsewhere.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Dodona — Protection against rising compute costs">
-  <meta property="og:description" content="Lock in a GPU rental price. If plans change, look for a buyer or request a supplier-funded buyback quote.">
+  <meta property="og:description" content="Lock in a GPU rental price. Each hour you use is billed at the lower of your cap and the supplier’s posted rate.">
   <meta name="twitter:card" content="summary_large_image">
   <!-- CANONICAL -->
   <!-- SHARE_IMAGE -->
@@ -16,7 +16,7 @@
   <link rel="alternate" type="application/json" href="/api/site" title="Dodona product summary">
   <link rel="alternate" type="text/plain" href="/llms.txt" title="Agent guide">
   <meta name="twitter:title" content="Dodona — Protection against rising compute costs">
-  <meta name="twitter:description" content="Lock in a GPU rental price for later. Read the costs, resale terms, and buyback example.">
+  <meta name="twitter:description" content="Lock in a GPU rental price for later. Read the costs, the claim-by date and the transfer terms.">
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/bricolage-grotesque-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
@@ -32,7 +32,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="nav"><div class="wrap nav-inner">
     <a class="logo" href="#top" aria-label="Dodona home">DODONA<span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a>
-    <nav aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#dashboard">Dashboard</a><a href="#example">Costs</a><a href="#who-its-for">Why sign up</a><a href="#flexibility">Selling</a><a href="#faq">FAQ</a><button type="button" class="tour-link" data-tour-start="home">Help</button></nav>
+    <nav aria-label="Main navigation"><a href="#how-it-works">How it works</a><a href="#dashboard">Dashboard</a><a href="#example">Costs</a><a href="#who-its-for">Why sign up</a><a href="#flexibility">Transfers</a><a href="#faq">FAQ</a><button type="button" class="tour-link" data-tour-start="home">Help</button></nav>
     <a class="btn btn-ink btn-sm nav-cta" href="#early-access">Join early access <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a>
   </div></header>
   <main id="main">
@@ -69,14 +69,14 @@
         <p class="visual-caption"><span aria-hidden="true">◆</span> You choose whether to use the compute.</p>
       </div>
     </div></section>
-    <nav class="section-nav wrap" aria-label="On this page"><a href="#early-access">Sign up</a><a href="#how-it-works">How it works</a><a href="#dashboard">Dashboard</a><a href="#example">Costs</a><a href="#who-its-for">Why sign up</a><a href="#flexibility">Selling</a><a href="#faq">Questions</a><button type="button" class="tour-link" data-tour-start="home">Help</button></nav>
+    <nav class="section-nav wrap" aria-label="On this page"><a href="#early-access">Sign up</a><a href="#how-it-works">How it works</a><a href="#dashboard">Dashboard</a><a href="#example">Costs</a><a href="#who-its-for">Why sign up</a><a href="#flexibility">Transfers</a><a href="#faq">Questions</a><button type="button" class="tour-link" data-tour-start="home">Help</button></nav>
 
     <section class="early-section" id="early-access" aria-labelledby="early-title"><div class="wrap early-grid">
       <div class="early-copy"><p class="eyebrow">Early access</p><h2 id="early-title">Get launch updates.</h2><p>Leave your email. Tell us what you need if you’d like to help shape the product.</p></div>
       <div class="form-card"><form id="waitlist-form" aria-labelledby="form-title" aria-describedby="signup-note" novalidate>
         <h3 id="form-title">Join early access</h3>
         <div class="field"><label for="email">Email address <span class="required">(required)</span></label><input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" maxlength="254" required aria-describedby="email-error"><span id="email-error" class="field-error" hidden>Enter a valid email address.</span></div>
-        <div class="field"><label for="interest">I’m interested in <span class="optional">(optional)</span></label><select id="interest" name="interest"><option value="">Select your interest</option><option value="Individual trading">Planning a personal project</option><option value="Business hedging">Protecting a business budget</option><option value="Partnership">Providing compute capacity</option></select></div>
+        <div class="field"><label for="interest">I’m interested in <span class="optional">(optional)</span></label><select id="interest" name="interest"><option value="">Select your interest</option><option value="Personal project">Planning a personal project</option><option value="Business budget">Protecting a business budget</option><option value="Providing capacity">Providing compute capacity</option></select></div>
         <div class="field"><label for="monthly-gpu-hours">GPU-hours you expect to use each month <span class="optional">(optional)</span></label><select id="monthly-gpu-hours" name="monthlyGpuHours" aria-describedby="monthly-gpu-hours-hint"><option value="">Choose one</option><option value="under_1k">Under 1,000</option><option value="1k_10k">1,000 to 10,000</option><option value="10k_100k">10,000 to 100,000</option><option value="over_100k">Over 100,000</option><option value="not_sure">Not sure yet</option></select><span id="monthly-gpu-hours-hint" class="field-hint">One GPU running for one hour is one GPU-hour. A rough average is fine.</span></div>
         <div class="field"><label for="use-case">What would you use Dodona for? <span class="optional">(optional)</span></label><textarea id="use-case" name="useCase" rows="2" maxlength="280" placeholder="A sentence or two is plenty."></textarea></div>
         <div class="honeypot" aria-hidden="true"><label for="website">Leave this field empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
@@ -95,7 +95,7 @@
     </div></section>
 
     <section class="sec" id="how-it-works" aria-labelledby="how-title"><div class="wrap">
-      <div class="sec-head" data-tour="how"><div><p class="eyebrow">How it works</p><h2 id="how-title">Book a price for<br>your next GPU run.</h2></div><p>Pay for the price protection upfront. Pay for the compute itself only if you use it.</p></div>
+      <div class="sec-head" data-tour="how"><div><p class="eyebrow">How it works</p><h2 id="how-title">Book a price for<br>your next GPU run.</h2></div><p>Pay the fee upfront. Claim the GPUs by the claim-by date if you want them, then pay for the compute you claimed.</p></div>
       <div class="paper-order" id="paper-order" aria-labelledby="co-title">
         <link rel="stylesheet" href="/checkout.css">
         <div class="co-head"><div><p class="eyebrow">Try it here</p><h3 id="co-title">Book GPU compute</h3></div></div>
@@ -140,7 +140,7 @@
               <div class="co-strike" id="co-claim">
                 <span class="co-label" id="co-claim-l">Claim by</span>
                 <div class="co-chips" role="group" aria-labelledby="co-claim-l"><button type="button" data-claim="1" aria-pressed="false">1 day before <small></small></button><button type="button" data-claim="3" aria-pressed="true">3 days before <small></small></button><button type="button" data-claim="7" aria-pressed="false">7 days before <small></small></button><button type="button" data-claim="14" aria-pressed="false">14 days before <small></small></button></div>
-                <p class="co-help">An earlier claim-by gives the supplier more notice to resell, so the fee is lower.</p>
+                <p class="co-help"><!-- COPY:earlyClaim --></p>
               </div>
             </fieldset>
           </form>
@@ -202,9 +202,9 @@
       <ol class="flow">
         <li class="stage"><span class="step-number">01 <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></span><h3>Choose your compute</h3><p>Choose the GPU, hours, provider, and usage window. Check the price and the deadline to request access.</p></li>
         <li class="stage"><span class="step-number">02 <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></span><h3>Secure your price</h3><p>Pay for the protection upfront. The agreed rental price stays fixed even if GPU prices rise.</p></li>
-        <li class="stage"><span class="step-number">03 <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19M5 5v14h14"/></svg></span></span><h3>Use it when you need it</h3><p>Request access by the deadline, pay the agreed price, and receive usable compute access. You can also leave it unused or try to sell it.</p></li>
+        <li class="stage"><span class="step-number">03 <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5 5 19M5 5v14h14"/></svg></span></span><h3>Claim it when you need it</h3><p>Claim the GPUs by the claim-by date and receive compute access for the window. You can also let it lapse or transfer it to a named account.</p></li>
       </ol>
-      <div class="clarification"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v11h14m-5-5 5 5-5 5"/></svg></span><p><strong>The supplier would provide the compute.</strong> The plan is to back each agreement with reserved capacity or a binding provider commitment.</p></div>
+      <div class="clarification"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v11h14m-5-5 5 5-5 5"/></svg></span><p><strong>The supplier would provide the compute.</strong> <!-- COPY:settlement --> <!-- COPY:fixedStrike --> The plan is to back each agreement with reserved capacity or a binding provider commitment.</p></div>
     </div></section>
 
     <section class="sec preview-section" id="dashboard" aria-labelledby="preview-title"><div class="wrap">
@@ -218,39 +218,39 @@
           </video>
           <button type="button" class="preview-toggle" id="preview-toggle" data-state="playing" hidden><svg class="icon preview-icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="icon preview-icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg><span class="preview-toggle-label">Pause</span></button>
         </div>
-        <figcaption class="visually-hidden" id="preview-desc">A short silent recording of the Dodona dashboard. It opens on the overview with the total value of every contract, then lists the positions and opens a price cap to show its term sheet. Sliding the window average shows how the payout would change. It then takes a price cap from the board of neocloud offers to the checkout summary and returns to the overview.</figcaption>
+        <figcaption class="visually-hidden" id="preview-desc">A short silent recording of the Dodona dashboard. It opens on the overview with the total value of every contract, then lists the positions and opens a price cap to show its term sheet. It then takes a price cap from the board of neocloud offers to the checkout summary and returns to the overview.</figcaption>
       </figure>
       <p class="preview-cta"><a class="text-link" href="/sign-in">Try it with a sample account <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></p>
     </div></section>
 
     <section class="sec example-section" id="example" aria-labelledby="example-title"><div class="wrap">
-      <div class="sec-head"><div><p class="eyebrow">Example</p><h2 id="example-title">What would it cost?</h2></div><p>In this example, $20 upfront locks in 100 H100 GPU-hours at $3 an hour. Using the compute costs another $300.</p></div>
+      <div class="sec-head"><div><p class="eyebrow">Example</p><h2 id="example-title">What would it cost?</h2></div><p><!-- EX:main.gpus --> H100s for one week, which is <!-- EX:main.gpu_hours --> GPU-hours, with the supplier’s posted rate at <!-- EX:main.posted_rate --> an hour. Figures from the pricing engine as of <!-- EX:as_of -->.</p></div>
       <article class="example-card" aria-labelledby="contract-title">
         <div class="example-terms">
           <p class="example-label">Example</p>
-          <h3 id="contract-title">H100 price protection<span class="contract-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5 19 19M5 19h14V5"/></svg></span></h3>
+          <h3 id="contract-title">H100 price cap<span class="contract-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5 19 19M5 19h14V5"/></svg></span></h3>
           <dl>
-            <div><dt>Compute covered</dt><dd>100 <span>GPU-hours</span></dd></div>
-            <div><dt>Secured rental price</dt><dd>$3.00 <span>/ GPU-hour</span></dd></div>
-            <div><dt>Protection payment</dt><dd>$20 <span>paid upfront</span></dd></div>
-            <div><dt>GPU setup</dt><dd>1 H100 <span>× 100 hours</span></dd></div>
-            <div><dt>Request access by</dt><dd class="term-text">Before the <span>agreed usage window</span></dd></div>
+            <div><dt>Compute covered</dt><dd><!-- EX:main.gpu_hours --> <span>GPU-hours</span></dd></div>
+            <div><dt>Cap</dt><dd><!-- EX:main.cap_rate --> <span>/ GPU-hour</span></dd></div>
+            <div><dt>Fee</dt><dd><!-- EX:main.fee_total --> <span>paid upfront</span></dd></div>
+            <div><dt>GPU setup</dt><dd><!-- EX:main.gpus --> H100 <span>× <!-- EX:main.window_days --> days</span></dd></div>
+            <div><dt>Claim by</dt><dd class="term-text"><!-- EX:main.claim_lead_days --> days <span>before the window</span></dd></div>
           </dl>
-          <p class="example-fine">One GPU-hour means using one GPU for one hour. These prices are examples, and final fees and access terms aren’t set yet.</p>
+          <p class="example-fine">The fee is <!-- EX:main.price_cap_part --> for the price cap and <!-- EX:main.reservation_part --> for holding the capacity. <!-- EX:main.supplier_fee --> of it goes to the supplier and <!-- EX:main.platform_fee --> is Dodona’s share. Some model settings are not yet calibrated on real supplier data, so treat these figures as an illustration.</p>
         </div>
         <div class="example-results">
-          <div class="result-card"><p>Pay for compute when you use it</p><strong>$300</strong><span class="formula">100 GPU-hours × $3.00 = $300</span></div>
-          <div class="result-card result-lime"><p>Compute access</p><strong>100 <small>GPU-hours</small></strong><span>$300 compute + $20 protection = $320 total</span></div>
-          <div class="downside"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span><p><strong>If it expires unused,</strong> the $20 protection payment is not refunded. You receive no compute.</p></div>
+          <div class="result-card"><p>Claim <!-- EX:early_claim.claim_lead_days --> days before instead</p><strong><!-- EX:early_claim.fee_total --></strong><span class="formula">The fee falls by <!-- EX:early_claim.saving_vs_main --> because the supplier gets more notice.</span></div>
+          <div class="result-card result-lime"><p>Break-even rate</p><strong><!-- EX:main.break_even --> <small>/ GPU-hour</small></strong><span>The cap plus the fee per GPU-hour.</span></div>
+          <div class="downside"><span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span><p><strong>If you do not claim by the claim-by date,</strong> the contract lapses and the <!-- EX:main.fee_total --> fee is kept. You receive no compute.</p></div>
         </div>
       </article>
-      <div class="decision-head"><h3>If rental prices change</h3><p>Same GPU and usage window. The rental price here is the average of the daily index over that window. Both examples include the $20 upfront payment and exclude taxes or other charges.</p></div>
+      <div class="decision-head"><h3>If the supplier’s rate changes</h3><p><!-- COPY:settlement --> Both examples claim all <!-- EX:main.gpus --> GPUs, include the fee and leave out taxes.</p></div>
       <div class="decision-grid" data-tour="costs">
-        <article><p class="scenario-label">Rental price rises to $4 an hour</p><h4>Use the price you booked.</h4><p>Renting separately would cost $400. Use your secured price and pay $300, plus $20 protection, for <strong>$320 total, or $80 less</strong>.</p></article>
-        <article><p class="scenario-label">Rental price falls to $2 an hour</p><h4>Rent elsewhere for less.</h4><p>If comparable compute is available for $200, you can rent it elsewhere. With the $20 already paid, that’s <strong>$220 total</strong>. Using your booked price would cost $320.</p></article>
+        <article><p class="scenario-label">The posted rate rises to <!-- EX:main.rise.posted_rate --></p><h4>The cap holds.</h4><p>Each hour bills at <!-- EX:main.rise.billed_rate -->, so the week costs <!-- EX:main.rise.compute --> plus the <!-- EX:main.fee_total --> fee, <strong><!-- EX:main.rise.total --> in all</strong>. Without the cap it would cost <!-- EX:main.rise.without_cap -->, so you save <!-- EX:main.rise.saving -->.</p></article>
+        <article><p class="scenario-label">The posted rate falls to <!-- EX:main.fall.posted_rate --></p><h4>You pay the lower rate.</h4><p>Each hour bills at the posted <!-- EX:main.fall.billed_rate -->, so the week costs <!-- EX:main.fall.compute --> plus the fee, <strong><!-- EX:main.fall.total --> in all</strong>. The fee is what the protection cost.</p></article>
       </div>
-      <p class="scenario-note">A cheaper rental may not be available. Selling your protection would change these totals.</p>
-      <p class="scenario-note"><a class="text-link" href="#flexibility">Read about selling your protection <span aria-hidden="true">↓</span></a></p>
+      <p class="scenario-note"><!-- COPY:claim --> <!-- COPY:refund --></p>
+      <p class="scenario-note"><a class="text-link" href="#flexibility">Read about transfers <span aria-hidden="true">↓</span></a></p>
     </div></section>
 
     <section class="sec who-section" id="who-its-for" aria-labelledby="who-title"><div class="wrap">
@@ -258,59 +258,60 @@
       <div class="exit-grid who-grid">
         <article class="exit-card" data-tour="renters"><p class="eyebrow">AI labs, startups, anyone with a GPU bill</p><h3>For teams that rent GPUs</h3>
           <ul class="benefit-list">
-            <li><strong>A cap you choose whether to use.</strong> Pay a fee now and pay at most the cap later. If prices fall, rent at the lower rate instead.</li>
+            <li><strong>A ceiling on every hour.</strong> <!-- COPY:settlement --></li>
             <li><strong>The GPUs come with it.</strong> A cap is tied to a reserved block, so the capacity is there when your run starts.</li>
-            <li><strong>Costs you can plan.</strong> You pay the cap fee up front and the rent on delivery. There is no daily margin and no futures broker.</li>
-            <li><strong>Resell what you won’t use.</strong> List the hours on the board before the window starts.</li>
-            <li><strong>Priced on the average.</strong> It settles on the window’s average price against a public index, so one spiky day can’t trigger it or dodge it.</li>
+            <li><strong>Costs you can plan.</strong> You pay the fee up front and the compute on delivery. There is no daily margin and no futures broker.</li>
+            <li><strong>Claim what you need.</strong> <!-- COPY:claim --></li>
+            <li><strong>Pass it on if plans change.</strong> <!-- COPY:transfer --></li>
           </ul>
-          <p class="exit-note">Say you need 64 H100s for one week, which is 10,752 GPU-hours. A $2.50 cap for a $0.25 fee costs $2,688 up front. If the week averages $3.80, you pay $2.75 an hour all in and save about $11,290 against the market.</p>
+          <p class="exit-note">Say you need <!-- EX:main.gpus --> H100s for one week, which is <!-- EX:main.gpu_hours --> GPU-hours. With the cap at <!-- EX:main.cap_rate -->, the fee is <!-- EX:main.fee_total --> up front. If the posted rate is <!-- EX:main.rise.posted_rate --> all week, you pay <!-- EX:main.rise.total --> in all and save <!-- EX:main.rise.saving -->. Figures as of <!-- EX:as_of -->.</p>
           <a class="text-link" href="/offers">Take an offer <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
         <article class="exit-card" data-tour="providers"><p class="eyebrow">GPU providers</p><h3>For neoclouds</h3>
           <ul class="benefit-list">
-            <li><strong>Earn an upfront fee on reserved capacity.</strong> Sell a cap on a block you expect to go unsold, and the fee is paid today.</li>
+            <li><strong>Earn an upfront fee on reserved capacity.</strong> Sell a cap on a block you expect to go unsold. The fee is held, part of it is advanced at booking, and the rest is released when the contract ends.</li>
             <li><strong>Book capacity months out.</strong> Every cap holds a block, so forward demand is visible and funded.</li>
-            <li><strong>Keep the fee when prices fall.</strong> The buyer rents elsewhere and you rent the GPUs at the going rate. If prices rise, you give up rental income above the cap.</li>
-            <li><strong>Put a floor under revenue.</strong> A floor gives your lender a minimum contracted revenue level to assess.</li>
-            <li><strong>Plug in once.</strong> One webhook and one API key. Dodona takes no position in the contracts and holds no client funds.</li>
+            <li><strong>Keep the fee if the buyer does not claim.</strong> The contract lapses and you rent the GPUs to someone else. On claimed hours, you give up income above the cap.</li>
+            <li><strong>Price floors by request.</strong> <!-- COPY:floor --> <a href="/rfq">Request a quote</a>.</li>
+            <li><strong>Plug in with an API key.</strong> Publish your posted rate and capacity through the API and receive signed webhooks. Dodona takes no position in the contracts and holds no client funds.</li>
           </ul>
           <a class="text-link" href="/sign-in">Open a provider account <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
       </div>
-      <div class="fee-note who-earns"><p class="eyebrow">How Dodona earns</p><p>Dodona charges 15% of cap fees and 1% of delivered compute. Both are proposed fees, paid by the neocloud. An escrow agent handles payments. Dodona acts as an intermediary, takes no position in the contracts and holds no client funds.</p></div>
+      <div class="fee-note who-earns"><p class="eyebrow">How Dodona earns</p><p><!-- COPY:fee --> <!-- COPY:feeNumbers --> These are proposed fees. A payment agent holds the money and releases it under the contract. Dodona acts as an intermediary, takes no position in the contracts and holds no client funds.</p></div>
     </div></section>
 
     <section class="sec flexibility-section" id="flexibility" aria-labelledby="flexibility-title"><div class="wrap">
-      <div class="sec-head"><div><p class="eyebrow">Selling your protection</p><h2 id="flexibility-title">If you no longer<br>need the compute</h2></div><p>The plan is to offer two ways to sell before the access deadline. You’d see your payout before accepting.</p></div>
+      <div class="sec-head"><div><p class="eyebrow">If plans change</p><h2 id="flexibility-title">If you no longer<br>need the compute</h2></div><p><!-- COPY:refund --> <!-- COPY:transfer --></p></div>
       <div class="exit-grid">
-        <article class="exit-card" data-tour="resale"><p class="eyebrow">Sell to another user</p><h3>List it on Dodona.</h3><p>Choose an asking price, including what you originally paid. You need a buyer willing to pay it. Dodona takes a fee when the sale completes.</p><dl class="payout"><div><dt>Example sale price</dt><dd>$20.00</dd></div><div><dt>Resale transaction fee · 5%</dt><dd>−$1.00</dd></div><div class="payout-total"><dt>You receive</dt><dd>$19.00</dd></div></dl><p class="exit-note">The buyer gets the remaining compute access on the same terms.</p></article>
-        <article class="exit-card exit-card-buyback"><p class="eyebrow">Accept a buyback quote</p><h3>Request a buyback quote.</h3><p>Dodona would arrange a buyback when a supplier commits funds to buy your protection. The quote uses its value today, less the deduction shown below.</p><dl class="payout"><div><dt>Supplier’s funded offer</dt><dd>$20.00</dd></div><div><dt>Buyback deduction · 7.5%</dt><dd>−$1.50</dd></div><div class="payout-total"><dt>You receive</dt><dd>$18.50</dd></div></dl></article>
+        <article class="exit-card" data-tour="resale"><p class="eyebrow">Transfer to a named account</p><h3>Name the account and the price.</h3><p>The account you name accepts and pays. The contract’s terms do not change, and the supplier is told who holds it.</p><dl class="payout"><div><dt>Example transfer price</dt><dd><!-- EX:transfer.price --></dd></div><div><dt>Dodona fee · 5%</dt><dd>−<!-- EX:transfer.platform --></dd></div><div class="payout-total"><dt>You receive</dt><dd><!-- EX:transfer.seller --></dd></div></dl><p class="exit-note">The new holder claims and takes delivery on the same terms.</p></article>
+        <article class="exit-card exit-card-cancel"><p class="eyebrow">Cancelling</p><h3>No refund by default.</h3><p><!-- COPY:refund --> A supplier may offer a refund schedule as a sales term, and the quote shows it before you book.</p><p><!-- COPY:lapse --></p></article>
       </div>
-      <p class="scenario-note">These fees are examples only. A buyback’s value can rise or fall, so it isn’t a fixed percentage of your original payment.</p>
+      <p class="scenario-note">Example as of <!-- EX:as_of -->. There is no public resale board.</p>
     </div></section>
 
     <section class="sec" id="audience" aria-labelledby="audience-title"><div class="wrap">
       <div class="sec-head"><div><p class="eyebrow">Who it’s for</p><h2 id="audience-title">For your next project<br>or your whole business</h2></div><p>Tell us what you’re running and when you’ll need GPUs.</p></div>
       <div class="audience-grid">
-        <article class="audience-card"><span class="audience-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z"/></svg></span><h3>AI businesses</h3><p>Plan the cost of training and inference before GPU prices change.</p><a class="text-link" href="#early-access" data-interest="Business hedging">Protect your compute budget <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
-        <article class="audience-card"><span class="audience-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span><h3>Builders &amp; researchers</h3><p>Book a price for your next run. Keep the choice to rent elsewhere if costs fall.</p><a class="text-link" href="#early-access" data-interest="Individual trading">Plan your next project <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
-        <article class="audience-card"><span class="audience-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4ZM9 4v16M15 4v16M4 9h16M4 15h16"/></svg></span><h3>Compute providers</h3><p>Supply the GPU capacity behind the protection. We’re looking for providers to help build this.</p><a class="text-link" href="#early-access" data-interest="Partnership">Talk about a partnership <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
+        <article class="audience-card"><span class="audience-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z"/></svg></span><h3>AI businesses</h3><p>Plan the cost of training and inference before GPU prices change.</p><a class="text-link" href="#early-access" data-interest="Business budget">Protect your compute budget <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
+        <article class="audience-card"><span class="audience-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span><h3>Builders &amp; researchers</h3><p>Book a price for your next run. Keep the choice to rent elsewhere if costs fall.</p><a class="text-link" href="#early-access" data-interest="Personal project">Plan your next project <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
+        <article class="audience-card"><span class="audience-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4ZM9 4v16M15 4v16M4 9h16M4 15h16"/></svg></span><h3>Compute providers</h3><p>Supply the GPU capacity behind the protection. We’re looking for providers to help build this.</p><a class="text-link" href="#early-access" data-interest="Providing capacity">Talk about a partnership <span aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M5 5h14v14"/></svg></span></a></article>
       </div>
     </div></section>
 
     <section class="about-section" id="about" aria-labelledby="about-title"><div class="wrap about-grid">
       <div><p class="eyebrow">About Dodona</p><h2 id="about-title">What we’re building</h2></div>
-      <div><p>Dodona is building a way to book GPU rental prices ahead of time. Suppliers would back the compute, while Dodona would arrange bookings, resales, and buybacks.</p><p>Want to try booking through your agent? <a href="/agents#mcp">Connect the MCP server</a>.</p><!-- ABOUT_CONTACT --></div>
+      <div><p>Dodona is building a way to book GPU rental prices ahead of time. Suppliers would back the compute, while Dodona would arrange bookings and transfers.</p><p>Want to try booking through your agent? <a href="/agents#mcp">Connect the MCP server</a>.</p><!-- ABOUT_CONTACT --></div>
     </div></section>
 
     <section class="sec faq-section" id="faq" aria-labelledby="faq-title"><div class="wrap faq-grid">
       <div><p class="eyebrow">Questions</p><h2 id="faq-title">Before you sign up</h2></div>
       <div class="faq-list" data-tour="faq">
         <details id="faq-purpose"><summary>Is this insurance?<span aria-hidden="true">+</span></summary><p>It serves a similar purpose, since it protects your budget from rising costs. Even so, it’s a compute pricing agreement and not an insurance policy. Instead of reimbursing an expense, it gives you the choice to rent the agreed compute at a fixed price.</p></details>
-        <details id="faq-access"><summary>How would I get the compute?<span aria-hidden="true">+</span></summary><p>You’d request access by the agreed deadline and pay the booked rental price. The provider would then give you GPU access for the agreed window. In other words, you’re renting compute and not buying hardware.</p></details>
+        <details id="faq-access"><summary>How would I get the compute?<span aria-hidden="true">+</span></summary><p>You claim the GPUs by the claim-by date, and the provider gives you access for the window. <!-- COPY:settlement --> In other words, you’re renting compute and not buying hardware.</p></details>
         <details id="faq-backing"><summary>Who backs the compute?<span aria-hidden="true">+</span></summary><p>The plan is to back each agreement with reserved capacity or a binding provider commitment.</p></details>
-        <details id="faq-selling"><summary>Can I sell it for what I paid?<span aria-hidden="true">+</span></summary><p>You could ask that price, although a buyer has to agree to it. Once the sale completes, a resale fee applies, and the buyer then takes over your remaining compute access.</p></details>
-        <details id="faq-buyback"><summary>How would a buyback work?<span aria-hidden="true">+</span></summary><p>A supplier would first commit funds to buy the protection. Dodona would then show you a payout based on its current value, less processing and a service margin. From there, you could accept it or try selling to another user instead. Keep in mind that a quote isn’t guaranteed.</p></details>
-        <details id="faq-fees"><summary>What fees would I pay?<span aria-hidden="true">+</span></summary><p>You’d pay for protection upfront, and then for the compute only if you use it. If you sell to another user, a transaction fee is added, while a buyback includes the deduction shown in its quote. Either way, you’d see the fees before confirming.</p></details>
+        <details id="faq-selling"><summary>Can I pass it to someone else?<span aria-hidden="true">+</span></summary><p><!-- COPY:transfer --> Dodona takes 5% of the transfer price.</p></details>
+        <details id="faq-refund"><summary>Can I get the fee back?<span aria-hidden="true">+</span></summary><p><!-- COPY:refund --> <!-- COPY:lapse --></p></details>
+        <details id="faq-fees"><summary>What fees would I pay?<span aria-hidden="true">+</span></summary><p>You pay the fee upfront and then for the compute you claim. <!-- COPY:fee --> <!-- COPY:feeNumbers --> You’d see every fee before confirming.</p></details>
+        <details id="faq-kinds"><summary>What about a fixed price or a price floor?<span aria-hidden="true">+</span></summary><p><!-- COPY:fixedPrice --> <!-- COPY:floor --> <a href="/rfq">Request a quote</a>.</p></details>
         <details id="faq-data"><summary>What happens to my email?<span aria-hidden="true">+</span></summary><p>We use it for product updates and possible early access, and we keep your signup details until you ask us to remove them. If you’d like to unsubscribe, you can email us, and our <a href="/privacy">signup policy</a> explains the rest.</p></details>
       </div>
     </div></section>

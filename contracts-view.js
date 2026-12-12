@@ -4,7 +4,7 @@ export const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const REGIONS = ['US East', 'US West', 'Europe'];
 const PIN_SPOTS = { 'US West': [112, 186], 'US East': [300, 176], 'Europe': [600, 142] };
-export const ATTRIBUTION = 'Index data: Ornn daily index, used here for demonstration only; not licensed for commercial valuation.';
+export const ATTRIBUTION = 'Rates are the reference supplier’s sample posted rates for each GPU model and region, held flat. No index is used.';
 const ARROW = '<span aria-hidden="true">→</span>';
 
 export function usd(value) {
@@ -37,8 +37,7 @@ function statusPill(contract) {
 }
 
 export function pricesLine(prices, methodVersion) {
-  const state = prices.live ? '<span class="c-live is-live">Live</span>' : '<span class="c-live">Cached</span>';
-  return `Ornn GPU index as of ${escapeHtml(shortDate(prices.asOf))} ${state} · method ${escapeHtml(methodVersion)}<span class="c-attrib">${ATTRIBUTION}</span>`;
+  return `Posted rates as of ${escapeHtml(shortDate(prices.asOf))} <span class="c-live">Sample</span> · method ${escapeHtml(methodVersion)}<span class="c-attrib">${ATTRIBUTION}</span>`;
 }
 
 export function kpis(board) {
@@ -46,7 +45,7 @@ export function kpis(board) {
     ['Contracts tracked', String(board.kpis.contractsTracked), 'Sample book'],
     ['Remaining GPU-hours', gpuHours(board.kpis.remainingHours), 'Across all windows'],
     ['Avg. cents on the dollar', cents(board.kpis.centsOnDollar), 'Weighted by remaining cost'],
-    ['Prices as of', shortDate(board.prices.asOf), board.prices.live ? 'Live Ornn index' : 'Cached Ornn index'],
+    ['Rates as of', shortDate(board.prices.asOf), 'Sample posted rates'],
   ];
   return tiles.map(([label, value, note]) => `<div class="c-kpi"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd><dd class="c-kpi-note">${escapeHtml(note)}</dd></div>`).join('');
 }
@@ -94,7 +93,7 @@ export function boardRows(board, active) {
       <div class="c-row-main">
         <p class="c-row-meta">${escapeHtml(c.gpu)} · ${escapeHtml(c.config)} · ${escapeHtml(termLabel(c.termType))} · ${escapeHtml(c.provider.label)}</p>
         <h3><a href="/contracts/${escapeHtml(c.id)}">${escapeHtml(c.label)}</a></h3>
-        <p class="c-row-terms">Contract ${perHour(c.pricePerGpuHour)} vs index ${perHour(v.spot)} per GPU-hour · ${gpuHours(v.remainingHours)} GPU-hours left</p>
+        <p class="c-row-terms">Contract ${perHour(c.pricePerGpuHour)} vs posted ${perHour(v.postedRate)} per GPU-hour · ${gpuHours(v.remainingHours)} GPU-hours left</p>
       </div>
       <div class="c-row-value"><span class="c-k">Dodona Value</span><strong>${usd(v.value)}</strong><span class="c-row-range">${usd(v.low)} to ${usd(v.high)}</span></div>
       <div class="c-row-cents ${centsTone(v.centsOnDollar)}"><strong>${cents(v.centsOnDollar)}</strong><span>on the dollar</span></div>
@@ -171,10 +170,10 @@ export function termSheet(detail) {
     termRow('Term type', termLabel(c.termType)),
   ].join('');
   const marketSide = [
-    termRow('Index today', `${perHour(v.spot)}/h`, `Ornn ${c.gpu} index`),
-    termRow('Forward average', `${perHour(v.forwardAvg)}/h`, `After ×${v.inputs.basis.toFixed(2)} region and config basis`),
+    termRow('Posted rate today', `${perHour(v.postedRate)}/h`, `Reference supplier, ${c.gpu} in ${c.region}`),
+    termRow('Forward average', `${perHour(v.forwardAvg)}/h`, `Flat at the posted rate, after ×${v.inputs.basis.toFixed(2)} config basis`),
     termRow('Price gap', `${signedPerHour(gap)}/h`, 'Forward average minus contract price'),
-    termRow('Volatility', percent(v.vol), v.volSampling === 'weekly' ? 'Annualised from weekly changes' : 'Annualised from daily changes'),
+    termRow('Range volatility', percent(v.inputs.rangeSigma), 'Model setting used for the value range'),
     termRow('Provider', `${c.provider.creditTier} · ${c.provider.bondPriceCents}c bonds`, c.provider.label),
     termRow('Default hazard', `${percent(v.hazard)}/yr`, 'Implied by the bond price'),
     termRow('Discount rate', `${percent(v.inputs.discountRate)}/yr`),

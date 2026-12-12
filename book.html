@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book a locked rate — Dodona</title>
+  <meta name="description" content="Review a supplier’s quote for a price cap on GPUs and book it with your Dodona account.">
+  <meta name="robots" content="noindex">
+  <!-- CANONICAL -->
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/forms.css">
+  <script type="module" src="/book.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="nav"><div class="wrap nav-inner"><a class="logo" href="/">DODONA</a><nav aria-label="Main"><a href="/dashboard">Dashboard</a><a href="/sign-in">Sign in</a><a href="/contact">Contact</a></nav></div></header>
+  <main class="wrap form-page" id="main">
+    <div class="form-intro">
+      <p class="eyebrow">Book a locked rate</p>
+      <h1 id="bk-title">Review the quote.</h1>
+      <p class="form-lede">A supplier priced this cap on its own posted rate. Check the terms, then book it with your Dodona account.</p>
+      <p class="book-mode" role="note">Test mode. Bookings use sample money and no payment is taken.</p>
+      <dl class="rfq-terms">
+        <div><dt>Billing</dt><dd><!-- COPY:settlement --></dd></div>
+        <div><dt>Claiming</dt><dd><!-- COPY:claim --> <!-- COPY:lapse --></dd></div>
+        <div><dt>Refunds</dt><dd><!-- COPY:refund --></dd></div>
+        <div><dt>Transfers</dt><dd><!-- COPY:transfer --></dd></div>
+        <div><dt>Fees</dt><dd><!-- COPY:fee --> <!-- COPY:feeNumbers --></dd></div>
+      </dl>
+    </div>
+    <div class="form-card" id="bk-card">
+      <p id="bk-status" role="status">Loading the quote…</p>
+      <dl class="book-quote" id="bk-quote" hidden>
+        <div><dt>Supplier</dt><dd id="bk-supplier"></dd></div>
+        <div><dt>GPUs</dt><dd id="bk-gpus"></dd></div>
+        <div><dt>Window</dt><dd id="bk-window"></dd></div>
+        <div><dt>Claim by</dt><dd id="bk-claim"></dd></div>
+        <div><dt>Cap</dt><dd id="bk-cap"></dd></div>
+        <div><dt>Posted rate when quoted</dt><dd id="bk-rate"></dd></div>
+        <div><dt>Fee</dt><dd id="bk-fee"></dd></div>
+        <div><dt>Price cap part</dt><dd id="bk-fee-cap"></dd></div>
+        <div><dt>Capacity reservation part</dt><dd id="bk-fee-res"></dd></div>
+        <div><dt>Of which Dodona’s share</dt><dd id="bk-fee-platform"></dd></div>
+        <div><dt>Quote valid until</dt><dd id="bk-expires"></dd></div>
+      </dl>
+      <p class="form-fine" id="bk-model" hidden></p>
+      <p class="form-error" id="bk-error" role="alert" hidden></p>
+      <div class="book-actions">
+        <button type="button" class="btn btn-primary" id="bk-book" hidden>Book this rate</button>
+        <a class="btn" id="bk-signin" href="/sign-in" hidden>Sign in to book</a>
+      </div>
+      <div id="bk-done" hidden>
+        <h2>Booked.</h2>
+        <p id="bk-done-text"></p>
+        <p><a class="text-link" href="/dashboard">Open your console</a></p>
+      </div>
+    </div>
+  </main>
+  <footer><div class="wrap footer-grid"><p>© Dodona</p><div class="footer-links"><a href="/">Back to Dodona</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><!-- CONTACT_LINK --></div></div></footer>
+</body>
+</html>

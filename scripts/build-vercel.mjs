@@ -43,6 +43,7 @@ await copyRootSources();
 await cp(join(repoRoot, 'assets'), join(appRoot, 'assets'), { recursive: true });
 await copyTreeByExtension(join(repoRoot, 'lib'), join(appRoot, 'lib'), new Set(['.mjs']));
 await copyTreeByExtension(join(repoRoot, 'data'), join(appRoot, 'data'), new Set(['.json']));
+await copyTreeByExtension(join(repoRoot, 'widget'), join(appRoot, 'widget'), new Set(['.js', '.css']));
 await cp(join(repoRoot, 'node_modules'), join(appRoot, 'node_modules'), { recursive: true });
 await copyFile(join(repoRoot, 'vercel', 'handler.mjs'), join(functionRoot, 'handler.mjs'));
 

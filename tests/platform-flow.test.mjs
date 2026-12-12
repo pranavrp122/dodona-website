@@ -1,14 +1,26 @@
+// The console on contracts, end to end through the HTTP routes and each account's own clock: spec section 7 scenarios
+// S1, S3, S4a, S6 and S10 with the same figures as the service-level tests, the clock, reset, the portals, and the
+// grep gates (no buyback, window average or index mark in console pages and API JSON; no payout from a market price).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { platformFixture } from './fixture.mjs';
-import { computeSettlement } from '../lib/settlement.mjs';
-import { openDatabase, all } from '../lib/db.mjs';
+import { openDatabase, all, get } from '../lib/db.mjs';
+import { publishRate } from '../lib/rates/feed.mjs';
+import { balance } from '../lib/booking/escrow.mjs';
+import { assertLedgerInvariants } from './fixtures/booking.mjs';
 
 const BUYER = 'demo@dodona.markets';
+const LENDER = 'credit@meridian.example';
 const PROVIDER = 'ops@northwind.example';
 const ADMIN = 'admin@dodona.markets';
 const card = (number = '4242424242424242') => ({ number, expMonth: 12, expYear: 2030, cvc: '123', name: 'Sam Sample' });
-const cents = v => Math.round(v * 100) / 100;
+const HOUR = 3600 * 1000;
+// golden case A (spec 4.11) on the console: Northwind posts $3.19 for H100 in US East, quoted at the golden as-of time
+const AS_OF = '2026-12-12T15:00:00Z';
+const CASE_A = { gpu: 'H100', region: 'US East', count: 64, kind: 'cap', strike: 3.5, start: '2026-12-28T00:00:00Z', end: '2027-01-04T00:00:00Z', claimBy: '2026-12-25T00:00:00Z' };
+const SETTLE_AT = '2027-01-07T00:00:00Z';
+const F = 2_802_245_965;
 
 async function setup(t, options) {
   const f = await platformFixture(options);
@@ -16,180 +28,171 @@ async function setup(t, options) {
   return f;
 }
 
-async function buy(client, { kind = 'cap', gpu, region, count = 8 } = {}) {
-  const query = new URLSearchParams({ kind, ...(gpu ? { gpu } : {}), ...(region ? { region } : {}) });
-  const offer = (await client.get(`/api/offers?${query}`)).data.offers[0];
-  const order = (await client.post('/api/orders', { offerId: offer.id, count })).data.order;
-  const paid = await client.post(`/api/orders/${order.ref}/pay`, { card: card() });
-  assert.equal(paid.status, 200, JSON.stringify(paid.data));
-  return { offer, order: paid.data.order };
+async function golden(t) {
+  const db = openDatabase(':memory:');
+  const f = await setup(t, { db, start: AS_OF, contractTimerMs: 0 });
+  return { f, db, buyer: await f.as(BUYER) };
 }
 
+/** Orders case A (or a variant) at the buyer's clock and pays the fee by card; returns the paid order. */
+async function bookA(client, custom = {}) {
+  const made = await client.post('/api/orders', { custom: { ...CASE_A, ...custom } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const paid = await client.post(`/api/orders/${made.data.order.ref}/pay`, { card: card() });
+  assert.equal(paid.status, 200, JSON.stringify(paid.data));
+  return paid.data.order;
+}
+
+/** Northwind posts `rateMicro` for H100 in US East every 12 hours from window start until after settlement. */
+function postWindowRate(db, rateMicro) {
+  for (let t = Date.parse(CASE_A.start); t <= Date.parse(SETTLE_AT) + 24 * HOUR; t += 12 * HOUR) {
+    const at = new Date(t).toISOString();
+    publishRate(db, { supplierId: 'nc_northwind', gpuModel: 'H100', region: 'US East', rateMicro, effectiveAt: at }, at);
+  }
+}
+
+const paidTo = (db, contractId, account, memo) => get(db, "SELECT COALESCE(SUM(amount), 0) AS n FROM ledger_entries WHERE contract_id = ? AND account = ? AND direction = 'debit' AND memo = ?", contractId, account, memo).n;
 const detail = async (client, ref) => (await client.get(`/api/orders/${ref}`)).data;
 
-test('settlement math: caps, floors and locks on the window average, including negative results', () => {
-  const order = (kind, extra = {}) => ({ kind, strike: 2.5, gpu_hours: 1000, premium_total: kind === 'lock' ? 0 : 120, resold_to_json: null, ...extra });
-  const capAbove = computeSettlement(order('cap'), 2.9, 'T');
-  assert.deepEqual([capAbove.computeBill, capAbove.saving, capAbove.netResult, capAbove.billedTo], [2500, 400, 280, 'holder'], 'pays the cap, saves the difference');
-  const capBelow = computeSettlement(order('cap'), 2.2, 'T');
-  assert.deepEqual([capBelow.computeBill, capBelow.saving, capBelow.netResult], [2200, 0, -120], 'pays the lower average; the premium is the loss');
-  const floorBelow = computeSettlement(order('floor'), 2.1, 'T');
-  assert.deepEqual([floorBelow.payout, floorBelow.netResult, floorBelow.computeBill], [400, 280, null]);
-  assert.equal(computeSettlement(order('floor'), 2.8, 'T').netResult, -120, 'a floor above the average pays nothing');
-  const lockUp = computeSettlement(order('lock'), 2.9, 'T');
-  assert.deepEqual([lockUp.computeBill, lockUp.saving, lockUp.netResult], [2500, 400, 400]);
-  const lockDown = computeSettlement(order('lock'), 2.3, 'T');
-  assert.deepEqual([lockDown.computeBill, lockDown.saving, lockDown.netResult], [2500, -200, -200], 'a lock pays its fixed price even when the index is lower');
-  const resold = computeSettlement(order('cap', { resold_to_json: JSON.stringify({ pricePerHour: 2.75 }) }), 2.9, 'T');
-  assert.deepEqual([resold.resaleProceeds, resold.billedTo, resold.netResult], [250, 'resale buyer', 130], '(bid − min(avg, K)) × hours');
-  const resoldLow = computeSettlement(order('cap', { resold_to_json: JSON.stringify({ pricePerHour: 2.3 }) }), 2.2, 'T');
-  assert.equal(resoldLow.netResult, cents((2.3 - 2.2) * 1000 - 120));
-});
-
-test('full flow: sign in, order, pay, reserve, deliver, settle on the window average, pay out and state it', async t => {
-  const f = await setup(t);
-  const buyer = await f.as(BUYER);
-  const { offer, order } = await buy(buyer);
-  assert.equal(order.status, 'reserving');
-  let step = await buyer.post('/api/demo/advance', { until: 'next-event' });
-  assert.equal(step.data.demoNow, '2026-10-23T13:00:00.000Z', 'auto-confirm one hour after the request');
-  assert.ok(step.data.fired.some(e => e.type === 'reservation.confirmed' && e.orderRef === order.ref));
-  assert.equal((await detail(buyer, order.ref)).order.status, 'reserved');
-  const into = new Date(Date.parse(offer.start) + 36 * 3600000).toISOString();
-  step = await buyer.post('/api/demo/advance', { to: into });
-  assert.equal(step.status, 200);
-  let d = await detail(buyer, order.ref);
-  assert.equal(d.order.status, 'delivering');
-  assert.equal(d.events.filter(e => e.type === 'usage.reported').length, 1, 'one day of usage reported');
-  assert.equal(d.events.find(e => e.type === 'usage.reported').payload.gpuHours, 8 * 24);
-  step = await buyer.post('/api/demo/advance', { until: 'settlement' });
-  assert.equal(step.data.demoNow, offer.end);
-  d = await detail(buyer, order.ref);
-  assert.equal(d.order.status, 'settled');
-  const points = (await buyer.get(`/api/index?gpu=H100&from=${offer.start.slice(0, 10)}&to=${offer.end.slice(0, 10)}`)).data.points.filter(p => p.date < offer.end.slice(0, 10));
-  const average = points.reduce((s, p) => s + p.price, 0) / points.length;
-  const s = d.settlement;
-  assert.equal(points.length, 7);
-  assert.equal(s.windowAvg, Math.round(average * 10000) / 10000, 'settles on the window average of the daily index');
-  assert.equal(s.computeBill, cents(Math.min(s.windowAvg, offer.strike) * order.gpuHours));
-  assert.equal(s.saving, cents(Math.max(s.windowAvg - offer.strike, 0) * order.gpuHours));
-  assert.equal(s.netResult, cents(s.saving - order.premiumTotal));
-  assert.deepEqual(d.payouts.filter(p => p.direction === 'buyer_to_neocloud').map(p => p.status), ['scheduled']);
-  await buyer.post('/api/demo/advance', { days: 1 });
-  d = await detail(buyer, order.ref);
-  assert.ok(d.payouts.every(p => p.status === 'paid'), 'compute bill paid one simulated day later');
-  const types = d.events.map(e => e.type);
-  for (const type of ['reservation.requested', 'reservation.confirmed', 'delivery.started', 'usage.reported', 'window.closed', 'settlement.computed', 'invoice.issued', 'payout.issued']) assert.ok(types.includes(type), type);
-  assert.deepEqual(d.emails.map(e => e.subject.split(':')[0].split(' for ')[0].split(' on ')[0]), ['Receipt', 'Capacity reserved', 'Your window', 'Your window', 'Statement']);
-  const statement = (await buyer.get('/api/statements')).data;
-  const rows = statement.rows.filter(r => r.orderRef === order.ref);
-  assert.deepEqual(rows.map(r => r.type).sort(), ['compute_bill', 'premium']);
-  assert.equal(rows.find(r => r.type === 'compute_bill').amount, -s.computeBill);
-  const month = statement.months.find(m => m.month === offer.end.slice(0, 7));
-  assert.ok(month.computeBills >= s.computeBill);
-  const csv = await fetch(f.origin + '/api/statements.csv', { headers: { Cookie: buyer.cookie } });
-  assert.match(csv.headers.get('content-type'), /^text\/csv/);
-  assert.match(await csv.text(), new RegExp(`^date,orderRef,type,description,amount\\n[\\s\\S]*${order.ref},compute_bill,Compute bill,-${s.computeBill.toFixed(2)}`));
-  const audit = await (await fetch(`${f.origin}/api/audit?kind=settlement&limit=1000`)).json();
-  assert.ok(audit.entries.some(e => e.ref === order.ref), 'settlement audited');
-  assert.ok((await (await fetch(`${f.origin}/api/audit?kind=payment&limit=1000`)).json()).entries.some(e => e.ref === order.ref), 'payment audited');
-});
-
-test('a floor pays the holder when the window average falls below it, from the matched buyer pool (simulated)', async t => {
-  const f = await setup(t);
-  const buyer = await f.as(BUYER);
-  assert.equal((await buyer.post('/api/demo/scenario', { scenario: 'fall' })).data.scenario, 'fall');
-  const { offer, order } = await buy(buyer, { kind: 'floor', gpu: 'H100', region: 'US East' });
-  await buyer.post('/api/demo/advance', { to: offer.end });
-  await buyer.post('/api/demo/advance', { days: 1 });
+test('S1 on the console: book case A, claim all, the clock runs the window at $4.00, and it settles at the $3.50 cap', async t => {
+  const { db, buyer } = await golden(t);
+  const order = await bookA(buyer);
+  const c = order.contract;
+  assert.deepEqual([c.feeTotal, c.platformFee, c.supplierFee, c.claimIncrementGpus, c.advanceFraction], [2802.245965, 420.336895, 2381.90907, 8, 0.25]);
+  assert.equal(paidTo(db, c.id, 'supplier', 'advance'), 595_477_268);
+  postWindowRate(db, 4_000_000);
+  const claimed = await buyer.post(`/api/orders/${order.ref}/claim`, { gpus: 64 });
+  assert.equal(claimed.data.order.status, 'claimed');
+  const advanced = await buyer.post('/api/demo/advance', { to: SETTLE_AT });
+  assert.equal(advanced.status, 200);
+  assert.ok(advanced.data.fired.some(e => e.type === 'delivery.started') && advanced.data.fired.some(e => e.type === 'contract.settled'));
   const d = await detail(buyer, order.ref);
-  assert.ok(d.settlement.windowAvg < offer.strike, 'the fall scenario takes the index below the floor');
-  assert.equal(d.settlement.payout, cents((offer.strike - d.settlement.windowAvg) * order.gpuHours));
-  assert.equal(d.settlement.netResult, cents(d.settlement.payout - order.premiumTotal));
-  assert.deepEqual(d.payouts.filter(p => p.direction === 'floor_to_holder').map(p => [p.amount, p.status]), [[d.settlement.payout, 'paid']]);
-  assert.ok(d.emails.some(e => e.subject.startsWith('Payout issued')));
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/list`, { askPerHour: 3 })).status, 409, 'floors have no hours to resell');
+  assert.equal(d.order.status, 'settled');
+  assert.equal(d.contract.statement.billedMicro, 37_632_000_000);
+  assert.equal(d.usage.length, 168, 'the supplier posted every hour of availability on the same clock');
+  assert.equal(paidTo(db, c.id, 'platform', 'platform_fee'), 420_336_895);
+  assert.equal(paidTo(db, c.id, 'platform', 'compute_platform'), 376_320_000);
+  assert.equal(balance(db, c.id, 'supplier'), 2_381_909_070 + 37_255_680_000);
+  assert.equal(balance(db, c.id, 'escrow_held'), 0);
+  assert.deepEqual(d.events.map(e => e.type).filter(type => !type.startsWith('contract.claim_reminder')), ['contract.booked', 'contract.claimed', 'delivery.started', 'contract.settled']);
+  assert.ok(d.emails.some(e => e.subject === `Statement for ${c.id}`) && d.emails.some(e => e.subject === `Claimed ${c.id}`));
+  const statement = (await buyer.get('/api/statements')).data;
+  assert.ok(statement.rows.some(r => r.type === 'computeBills' && r.amount === -37632), 'the compute invoice is on the statement');
+  assertLedgerInvariants(db);
 });
 
-test('a provider with auto-confirm off confirms or declines in the portal; a decline refunds through the escrow agent', async t => {
-  const f = await setup(t);
-  const buyer = await f.as(BUYER);
-  const provider = await f.as(PROVIDER);
-  assert.equal((await provider.post('/api/provider/settings', { autoConfirm: false })).data.neocloud.autoConfirm, false);
-  const first = await buy(buyer, { kind: 'cap', region: 'US East', gpu: 'H100' });
-  const second = await buy(buyer, { kind: 'lock', region: 'US East', gpu: 'H100' });
-  await buyer.post('/api/demo/advance', { days: 1 });
-  assert.equal((await detail(buyer, first.order.ref)).order.status, 'reserving', 'waits for the provider');
-  const incoming = (await provider.get('/api/provider/orders')).data.incoming;
-  assert.deepEqual(incoming.map(o => o.ref).sort(), [first.order.ref, second.order.ref].sort());
-  assert.equal(incoming[0].buyer, 'Sample Labs');
-  assert.equal((await provider.get('/api/provider/overview')).data.pendingConfirmations, 2);
-  const confirmed = await provider.post(`/api/provider/orders/${second.order.ref}/confirm`);
-  assert.equal(confirmed.data.order.status, 'reserved', 'a lock confirmed with nothing paid is reserved like any other');
-  const declined = await provider.post(`/api/provider/orders/${first.order.ref}/decline`);
-  assert.equal(declined.data.order.status, 'declined');
-  assert.equal((await provider.post(`/api/provider/orders/${first.order.ref}/confirm`)).status, 409);
-  const d = await detail(buyer, first.order.ref);
-  assert.ok(d.events.some(e => e.type === 'reservation.declined' && e.direction === 'neocloud_to_dodona'));
-  assert.ok(d.emails.some(e => e.subject.startsWith('Reservation declined') && e.body.includes('is returned through the escrow agent')));
-  const statementRows = (await buyer.get('/api/statements')).data.rows;
-  assert.ok(statementRows.some(r => r.type === 'refund' && r.orderRef === first.order.ref && r.amount === first.order.premiumTotal));
-  assert.ok(!statementRows.some(r => r.orderRef === second.order.ref), 'a lock has nothing on the statement until its compute bill');
-  assert.ok(!(await buyer.get('/api/portfolio')).data.positions.some(p => p.orderRef === first.order.ref), 'declined orders leave the book');
-  const helix = await buy(buyer, { kind: 'cap', region: 'Europe' });
-  assert.equal((await provider.post(`/api/provider/orders/${helix.order.ref}/confirm`)).status, 404, 'not visible on another neocloud');
+test('S3 on the console: no claim by claim-by, the clock lapses it, releases capacity and keeps the fee', async t => {
+  const { db, buyer } = await golden(t);
+  const order = await bookA(buyer);
+  const reserved = () => get(db, "SELECT MAX(reserved) AS n FROM capacity_days WHERE supplier_id = 'nc_northwind' AND gpu_model = 'H100' AND region = 'US East' AND day = '2027-01-02'").n;
+  // a day no seeded sample contract touches
+  assert.equal(reserved(), 64);
+  const before = reserved();
+  const reminded = await buyer.post('/api/demo/advance', { to: '2026-12-24T12:00:00Z' });
+  assert.deepEqual(reminded.data.fired.filter(e => e.type === 'email' && e.message.includes(order.contract.id)).map(e => e.message), [`Email sent · Claim ${order.contract.id} within 72 hours`, `Email sent · Claim ${order.contract.id} within 24 hours`]);
+  await buyer.post('/api/demo/advance', { to: '2026-12-25T01:00:00Z' });
+  const d = await detail(buyer, order.ref);
+  assert.equal(d.order.status, 'lapsed');
+  assert.equal(reserved(), before - 64, 'capacity released');
+  assert.equal(reserved(), 0);
+  assert.equal(balance(db, d.contract.id, 'supplier'), 2_381_909_070);
+  assert.equal(balance(db, d.contract.id, 'platform'), 420_336_895);
+  assertLedgerInvariants(db);
 });
 
-test('listing unused hours: the market bids a day later, raises on a counter, and an accepted bid resells the hours', async t => {
-  const f = await setup(t);
-  const buyer = await f.as(BUYER);
-  const { offer, order } = await buy(buyer, { kind: 'cap', gpu: 'H100', region: 'US West' });
-  await buyer.post('/api/demo/advance', { until: 'next-event' });
-  const listed = await buyer.post(`/api/orders/${order.ref}/list`, { askPerHour: 3.5 });
-  assert.equal(listed.status, 200);
-  assert.deepEqual([listed.data.order.listing.status, listed.data.order.deliveryChoice], ['open', 'resell']);
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/list`, { askPerHour: 3.4 })).status, 409, 'already listed');
-  const step = await buyer.post('/api/demo/advance', { days: 1 });
-  assert.ok(step.data.fired.some(e => e.type === 'bid.received'));
-  let d = await detail(buyer, order.ref);
-  const [bid] = d.bids;
-  assert.equal(bid.bidder, 'Halden Research');
-  assert.equal(bid.status, 'open');
-  const portfolio = (await buyer.get('/api/portfolio')).data;
-  assert.equal(portfolio.positions.find(p => p.orderRef === order.ref).status, 'listed');
-  const countered = await buyer.post(`/api/orders/${order.ref}/counter`, { bidId: bid.id, askPerHour: 3.4 });
-  assert.equal(countered.status, 200);
-  assert.ok(countered.data.bid.pricePerHour >= bid.pricePerHour && countered.data.bid.pricePerHour <= cents(bid.pricePerHour + 0.05), 'raised by at most five cents');
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/accept-bid`, { bidId: bid.id })).status, 409, 'a countered bid is closed');
-  const accepted = await buyer.post(`/api/orders/${order.ref}/accept-bid`, { bidId: countered.data.bid.id });
-  assert.equal(accepted.data.order.resoldTo.pricePerHour, countered.data.bid.pricePerHour);
-  assert.equal(accepted.data.order.listing.status, 'accepted');
-  await buyer.post('/api/demo/advance', { to: offer.end });
-  await buyer.post('/api/demo/advance', { days: 1 });
-  d = await detail(buyer, order.ref);
-  const s = d.settlement;
-  assert.equal(s.billedTo, 'resale buyer');
-  assert.equal(s.resaleProceeds, cents((countered.data.bid.pricePerHour - Math.min(s.windowAvg, offer.strike)) * order.gpuHours));
-  assert.equal(d.events.find(e => e.type === 'delivery.started').payload.deliverTo, 'resale buyer');
-  assert.ok(d.events.some(e => e.type === 'resale.completed'));
-  const rows = (await buyer.get('/api/statements')).data.rows.filter(r => r.orderRef === order.ref);
-  assert.ok(!rows.some(r => r.type === 'compute_bill'), 'the resale buyer pays the compute bill');
-  if (s.resaleProceeds > 0) assert.ok(rows.some(r => r.type === 'resale_proceeds' && r.amount === s.resaleProceeds));
+test('S4a on the console: default schedule, cancelled 12 days before claim-by, refunds nothing and releases capacity', async t => {
+  const { db, buyer } = await golden(t);
+  const order = await bookA(buyer);
+  assert.equal(order.contract.refundable, false, 'all zeros, so no "Cancel for a refund"');
+  await buyer.post('/api/demo/advance', { to: '2026-12-13T00:00:00Z' });
+  const cancelled = await buyer.post(`/api/orders/${order.ref}/cancel`);
+  assert.equal(cancelled.status, 200);
+  assert.equal(cancelled.data.order.status, 'cancelled');
+  assert.equal(paidTo(db, order.contract.id, 'buyer', 'refund'), 0);
+  assert.equal(balance(db, order.contract.id, 'supplier'), 2_381_909_070);
+  assert.equal(balance(db, order.contract.id, 'platform'), 420_336_895);
+  assert.equal((await buyer.post(`/api/orders/${order.ref}/cancel`)).data.order.status, 'cancelled', 'a repeat changes nothing');
+  assertLedgerInvariants(db);
 });
 
-test('withdraw and choice before the window; nothing changes once it starts', async t => {
-  const f = await setup(t);
-  const buyer = await f.as(BUYER);
-  const { offer, order } = await buy(buyer, { kind: 'lock', gpu: 'H100' });
-  await buyer.post('/api/demo/advance', { until: 'next-event' });
-  await buyer.post(`/api/orders/${order.ref}/list`, { askPerHour: 3 });
-  const withdrawn = await buyer.post(`/api/orders/${order.ref}/withdraw`);
-  assert.deepEqual([withdrawn.data.order.listing.status, withdrawn.data.order.deliveryChoice], ['withdrawn', 'deliver']);
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/choice`, { choice: 'resell' })).data.order.deliveryChoice, 'resell');
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/choice`, { choice: 'maybe' })).status, 400);
-  await buyer.post('/api/demo/advance', { to: offer.start });
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/choice`, { choice: 'deliver' })).status, 409);
-  assert.equal((await buyer.post(`/api/orders/${order.ref}/list`, { askPerHour: 3 })).status, 409);
+test('S6 on the console: transfer to a named account for $2,000, which accepts, pays and claims from its own console; then as S1', async t => {
+  const { f, db, buyer } = await golden(t);
+  const order = await bookA(buyer);
+  const lender = await f.as(LENDER);
+  const offered = await buyer.post(`/api/orders/${order.ref}/transfer`, { email: LENDER, price: 2000 });
+  assert.equal(offered.status, 200);
+  const incoming = (await lender.get('/api/transfers')).data.incoming;
+  assert.deepEqual(incoming.map(x => [x.price, x.from, x.order.ref]), [[2000, 'Sample Labs', order.ref]]);
+  assert.equal((await buyer.post(`/api/transfers/${incoming[0].id}/accept`, { card: card() })).status, 404, 'only the named account accepts');
+  const accepted = await lender.post(`/api/transfers/${incoming[0].id}/accept`, { card: card() });
+  assert.equal(accepted.status, 200);
+  const mine = accepted.data.order;
+  assert.equal(mine.status, 'booked');
+  assert.equal(mine.contractId, order.contractId, 'the same contract, on the same terms');
+  assert.equal((await detail(buyer, order.ref)).order.status, 'transferred');
+  assert.equal(paidTo(db, order.contractId, 'buyer', 'transfer_proceeds'), 1_900_000_000);
+  assert.equal(paidTo(db, order.contractId, 'platform', 'resale_fee'), 100_000_000);
+  assert.equal((await buyer.post(`/api/orders/${order.ref}/claim`, { gpus: 64 })).status, 403, 'the seller can no longer claim');
+  postWindowRate(db, 4_000_000);
+  assert.equal((await lender.post(`/api/orders/${mine.ref}/claim`, { gpus: 64 })).data.order.status, 'claimed');
+  await lender.post('/api/demo/advance', { to: SETTLE_AT });
+  const d = await detail(lender, mine.ref);
+  assert.equal(d.order.status, 'settled');
+  assert.equal(d.contract.statement.billedMicro, 37_632_000_000);
+  assert.equal(paidTo(db, order.contractId, 'platform', 'platform_fee'), 420_336_895);
+  assert.equal(paidTo(db, order.contractId, 'platform', 'compute_platform'), 376_320_000);
+  assert.equal(balance(db, order.contractId, 'supplier'), 2_381_909_070 + 37_255_680_000);
+  assertLedgerInvariants(db);
+});
+
+test('S10 on the console: claim increment 8, claim 32 of 64 releases 32; a claim of 30 is refused', async t => {
+  const { db, buyer } = await golden(t);
+  const order = await bookA(buyer);
+  const other = await bookA(buyer);
+  const reserved = () => get(db, "SELECT MAX(reserved) AS n FROM capacity_days WHERE supplier_id = 'nc_northwind' AND gpu_model = 'H100' AND region = 'US East' AND day = '2026-12-30'").n;
+  const before = reserved();
+  postWindowRate(db, 4_000_000);
+  const refused = await buyer.post(`/api/orders/${other.ref}/claim`, { gpus: 30 });
+  assert.deepEqual([refused.status, refused.data.error.code], [422, 'CLAIM_QUANTITY_INVALID']);
+  assert.equal((await buyer.post(`/api/orders/${order.ref}/claim`, { gpus: 32 })).data.order.contract.claimedGpus, 32);
+  assert.equal(reserved(), before - 32, 'capacity for 32 GPUs released at claim');
+  await buyer.post('/api/demo/advance', { to: SETTLE_AT });
+  const d = await detail(buyer, order.ref);
+  assert.equal(d.contract.statement.billedMicro, 18_816_000_000);
+  assert.equal(paidTo(db, order.contractId, 'platform', 'compute_platform'), 188_160_000);
+  assert.equal(paidTo(db, order.contractId, 'platform', 'platform_fee'), 420_336_895, 'the fee split is unchanged');
+  assert.equal(d.contract.statement.failed, false);
+  assert.equal((await detail(buyer, other.ref)).order.status, 'lapsed', 'the other one was never claimed');
+  assertLedgerInvariants(db);
+});
+
+test('a dispute raised from the console is answered by the supplier on the account clock, and the contract settles on the adjusted hours', async t => {
+  const { db, buyer } = await golden(t);
+  const order = await bookA(buyer);
+  postWindowRate(db, 4_000_000);
+  await buyer.post(`/api/orders/${order.ref}/claim`, { gpus: 64 });
+  await buyer.post('/api/demo/advance', { to: '2026-12-28T06:00:00Z' });
+  const usage = (await detail(buyer, order.ref)).usage;
+  assert.equal(usage.length, 6, 'six ended hours posted');
+  const hour = usage.at(-1).hourStart;
+  const disputed = await buyer.post(`/api/orders/${order.ref}/dispute`, { hourStart: hour, reason: 'Half the nodes were unreachable.', availableGpuHours: 32 });
+  assert.equal(disputed.status, 200);
+  assert.deepEqual([usage.length, (await detail(buyer, order.ref)).usage.find(u => u.hourStart === hour).disputed], [6, true]);
+  assert.equal((await buyer.post(`/api/orders/${order.ref}/dispute`, { hourStart: usage[0].hourStart, reason: '' })).status, 400);
+  assert.equal((await buyer.post(`/api/orders/${order.ref}/dispute`, { hourStart: usage[0].hourStart, reason: 'x', availableGpuHours: 65 })).status, 400, 'no more than the claimed GPUs');
+  await buyer.post('/api/demo/advance', { to: '2026-12-28T12:00:00Z' });
+  assert.equal((await detail(buyer, order.ref)).usage.find(u => u.hourStart === hour).disputed, true, 'not answered before 24 hours');
+  const advanced = await buyer.post('/api/demo/advance', { to: SETTLE_AT });
+  assert.ok(advanced.data.fired.some(e => e.type === 'usage.resolved'));
+  const d = await detail(buyer, order.ref);
+  const row = d.usage.find(u => u.hourStart === hour);
+  assert.deepEqual([row.disputed, row.availableGpuHours], [false, 32], 'the supplier accepted the holder’s figure');
+  assert.deepEqual(d.events.map(e => e.type).filter(type => type.startsWith('usage.')), ['usage.disputed', 'usage.resolved'], 'both are on the timeline');
+  assert.equal(d.order.status, 'settled');
+  assert.equal(d.contract.statement.deliveredGpuHours, 10_752 - 32);
+  assert.equal(d.contract.statement.billedMicro, (10_752 - 32) * 3_500_000);
+  assert.equal(d.contract.statement.failed, false, '99.7% available is above min_availability');
+  assertLedgerInvariants(db);
 });
 
 test('the demo clock validates its input and stays within 400 days of today', async t => {
@@ -200,47 +203,44 @@ test('the demo clock validates its input and stays within 400 days of today', as
   }
   assert.equal((await buyer.post('/api/demo/advance', { to: '2027-12-01T00:00:00Z' })).status, 400, 'more than 400 days ahead');
   assert.equal((await buyer.post('/api/demo/scenario', { scenario: 'crash' })).status, 400);
+  assert.equal((await buyer.post('/api/demo/scenario', { scenario: 'rise' })).data.scenario, 'rise');
   assert.equal((await f.anonymous.post('/api/demo/advance', { days: 1 })).status, 401);
 });
 
-test('scenarios regenerate synthetic prints deterministically', async t => {
+test('a provider’s clock moves only its own view; the buyer’s clock runs the buyer’s contracts', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
-  await buyer.post('/api/demo/advance', { days: 70 });
-  const read = async () => (await buyer.get('/api/index?gpu=H100&from=2026-10-17')).data.points;
-  const market = await read();
-  await buyer.post('/api/demo/scenario', { scenario: 'rise' });
-  const rise = await read();
-  assert.ok(rise.at(-1).price > rise[0].price * 1.25, 'rise adds about 35% over 60 days');
-  await buyer.post('/api/demo/scenario', { scenario: 'flat' });
-  const flat = await read();
-  assert.ok(Math.abs(flat.at(-1).price / flat[0].price - 1) < 0.1, 'flat has no drift');
-  await buyer.post('/api/demo/scenario', { scenario: 'market' });
-  assert.deepEqual(await read(), market, 'same seed, same prints');
-  assert.equal(market[0].synthetic, false);
+  const provider = await f.as(PROVIDER);
+  const booked = (await buyer.get('/api/orders')).data.orders.find(o => o.status === 'booked');
+  await provider.post('/api/demo/advance', { days: 60 });
+  assert.equal((await buyer.get(`/api/orders/${booked.ref}`)).data.order.status, 'booked');
+  const next = await buyer.post('/api/demo/advance', { until: 'next-event' });
+  assert.ok(next.data.firedCount > 0, 'something was due on the buyer’s contracts');
 });
 
-test('reset reseeds the account: clock back to today and the seven sample orders again', async t => {
-  const f = await setup(t);
+test('reset closes the contracts the account holds, gives capacity back and seeds the sample contracts again', async t => {
+  const db = openDatabase(':memory:');
+  const f = await setup(t, { db });
   const buyer = await f.as(BUYER);
-  await buy(buyer);
-  await buyer.post('/api/demo/advance', { days: 30 });
+  const offer = (await buyer.get('/api/offers?kind=cap&gpu=H100&region=US%20East')).data.offers[0];
+  const order = (await buyer.post('/api/orders', { offerId: offer.id, count: 8 })).data.order;
+  await buyer.post(`/api/orders/${order.ref}/pay`, { card: card() });
+  await buyer.post('/api/demo/advance', { days: 3 });
   const reset = await buyer.post('/api/demo/reset');
   assert.equal(reset.data.account.demoNow, '2026-10-23T12:00:00.000Z');
   assert.equal(reset.data.account.scenario, 'market');
   const orders = (await buyer.get('/api/orders')).data.orders;
-  assert.equal(orders.length, 7);
-  const statuses = Object.fromEntries((await buyer.get('/api/portfolio')).data.positions.map(p => [p.id, p.orderStatus]));
-  assert.deepEqual(statuses, { H1: 'reserved', H2: 'reserved', H3: 'delivering', H4: 'reserved', H5: 'reserved', H6: 'settled', H7: 'reserved' });
-  const h6 = orders.find(o => o.settlement);
-  assert.equal(h6.kind, 'lock');
-  assert.equal(h6.settlement.computeBill, cents(0.82 * h6.gpuHours));
+  assert.deepEqual(orders.map(o => o.status).sort(), ['booked', 'claimed', 'delivering', 'delivering', 'lapsed', 'settled']);
+  const closed = all(db, "SELECT DISTINCT contract_id FROM contract_events WHERE type = 'contract.closed_on_reset'");
+  assert.ok(closed.length >= 5, 'every open contract it held was closed');
+  for (const { contract_id: id } of closed) assert.equal(balance(db, id, 'escrow_held'), 0, 'nothing left held');
+  assertLedgerInvariants(db);
 });
 
 test('role gating: buyers cannot reach provider or admin routes, and each portal is its own', async t => {
   const f = await setup(t);
   const [buyer, provider, admin] = [await f.as(BUYER), await f.as(PROVIDER), await f.as(ADMIN)];
-  const providerPaths = ['/api/provider/overview', '/api/provider/orders', '/api/provider/contracts', '/api/provider/settlements', '/api/provider/payouts', '/api/provider/events', '/api/provider/settings'];
+  const providerPaths = ['/api/provider/overview', '/api/provider/exposure', '/api/provider/orders', '/api/provider/contracts', '/api/provider/settlements', '/api/provider/payouts', '/api/provider/events', '/api/provider/settings'];
   const adminPaths = ['/api/admin/accounts', '/api/admin/accounts.csv', '/api/admin/orders', '/api/admin/neoclouds', '/api/admin/events', '/api/admin/sync'];
   for (const path of providerPaths) {
     assert.equal((await buyer.get(path)).status, 403, `buyer ${path}`);
@@ -253,102 +253,83 @@ test('role gating: buyers cannot reach provider or admin routes, and each portal
     assert.equal((await provider.get(path)).status, 403, `provider ${path}`);
     assert.equal((await admin.get(path)).status, 200, `admin ${path}`);
   }
-  for (const [path, body] of [['/api/provider/api-keys', { name: 'Mine' }], ['/api/provider/settings', { autoConfirm: false }], ['/api/admin/sync'], ['/api/admin/accounts', { email: 'x@y.example', password: 'longenough', company: 'X', role: 'buyer' }]]) {
+  for (const [path, body] of [['/api/provider/api-keys', { name: 'Mine' }], ['/api/provider/settings', { company: 'X' }], ['/api/admin/sync'], ['/api/admin/accounts', { email: 'x@y.example', password: 'longenough', company: 'X', role: 'buyer' }]]) {
     const response = await buyer.post(path, body);
     assert.equal(response.status, 403, path);
     assert.equal(response.data.error.code, 'forbidden');
   }
+  assert.equal((await admin.post('/api/orders/DOD-ABCDEF/claim', { gpus: 8 })).status, 403, 'admins hold no contracts');
 });
 
-test('provider portal: capacity, contracts from both sides, settings and a supplier API key shown once', async t => {
+test('provider portal: capacity, exposure by day, fee held against released, advance tier, clean deliveries and a key shown once', async t => {
   const db = openDatabase(':memory:');
   const f = await setup(t, { db });
   const buyer = await f.as(BUYER);
   const provider = await f.as(PROVIDER);
-  const { order } = await buy(buyer, { kind: 'cap', gpu: 'H100', region: 'US East', count: 64 });
+  const offer = (await buyer.get('/api/offers?kind=cap&gpu=H100&region=US%20East')).data.offers[0];
+  const order = (await buyer.post('/api/orders', { offerId: offer.id, count: 64 })).data.order;
+  await buyer.post(`/api/orders/${order.ref}/pay`, { card: card() });
   const overview = (await provider.get('/api/provider/overview')).data;
-  const h100 = overview.capacity.find(c => c.gpu === 'H100' && c.region === 'US East');
-  assert.equal(h100.total, 1024);
-  assert.ok(h100.reserved >= 64 && h100.free === h100.total - h100.reserved);
-  const floor = await buy(provider, { kind: 'floor', region: 'Europe' });
-  const contracts = (await provider.get('/api/provider/contracts')).data;
-  const sold = contracts.capsSold.find(c => c.ref === order.ref);
-  assert.ok(sold.value <= 0, 'a sold cap is a liability to the neocloud');
-  assert.ok(sold.expectedWindowAverage > 0);
-  assert.equal(contracts.floorsBought[0].ref, floor.order.ref);
-  assert.ok(contracts.floorsBought[0].value >= 0);
+  assert.deepEqual([overview.advanceTier.cleanDeliveries, overview.advanceTier.fraction], [1, 0.25], 'one seeded contract settled clean');
+  assert.ok(overview.fees.held > 0 && overview.fees.released > 0);
+  const exposure = (await provider.get('/api/provider/exposure')).data.days;
+  const day = exposure.find(x => x.day === offer.start.slice(0, 10));
+  assert.ok(day.reservedGpus >= 64 && day.cappedNotional > 0 && day.feeHeld > 0, JSON.stringify(day));
+  const contracts = (await provider.get('/api/provider/contracts')).data.contracts;
+  const sold = contracts.find(x => x.orderRef === order.ref);
+  assert.deepEqual([sold.status, sold.buyer, sold.gpus], ['booked', 'Sample Labs', 64]);
+  assert.ok(!('value' in sold) && !('expectedWindowAverage' in sold), 'nothing valued on an index');
+  const releases = (await provider.get('/api/provider/payouts')).data.payouts;
+  assert.ok(releases.some(p => p.orderRef === order.ref && p.direction === 'advance'));
   assert.equal((await provider.post('/api/provider/settings', { webhookUrl: 'javascript:alert(1)' })).status, 400);
-  assert.equal((await provider.post('/api/provider/settings', { webhookUrl: 'https://hooks.northwind.example/dodona' })).data.neocloud.webhookUrl, 'https://hooks.northwind.example/dodona');
   const made = await provider.post('/api/provider/api-keys', { name: 'Ops', kind: 'secret' });
   assert.equal(made.status, 201);
   assert.match(made.data.secret, /^sk_test_[0-9A-Za-z]{40}$/);
-  assert.deepEqual((await provider.get('/api/provider/settings')).data.apiKeys.map(k => [k.id, k.last4, k.kind, k.mode]), [[made.data.key.id, made.data.secret.slice(-4), 'secret', 'test']]);
   const stored = JSON.stringify([...all(db, 'SELECT * FROM neoclouds'), ...all(db, 'SELECT * FROM api_keys')]);
   assert.ok(!stored.includes(made.data.secret), 'only a hash of the key is kept');
   assert.equal((await provider.post('/api/provider/api-keys', { name: 'Live', mode: 'live' })).data.error.code, 'LIVE_KEYS_UNAVAILABLE');
-  assert.equal((await provider.post(`/api/provider/api-keys/${made.data.key.id}/revoke`)).status, 200);
-  assert.deepEqual((await provider.get('/api/provider/api-keys')).data.keys, []);
   const events = (await provider.get('/api/provider/events')).data.events;
-  assert.ok(events.some(e => e.orderRef === order.ref && e.type === 'reservation.requested'));
-  assert.ok(!events.some(e => e.orderRef === floor.order.ref), 'a floor bought from Helix is not on Northwind');
-  await provider.post('/api/demo/advance', { until: 'settlement' });
-  assert.ok((await provider.get('/api/provider/settlements')).data.settlements.some(s => s.ref === order.ref), 'a provider clock advances orders on its neocloud');
+  assert.ok(events.some(e => e.type === 'contract.booked' && e.payload.contract.id === sold.id), 'the supplier gets contract.booked');
 });
 
-test('admin portal: search, CSV, detail, notes, stage, account creation, orders, neoclouds and sync status', async t => {
+test('admin portal: accounts, detail from the ledger, notes, stage, orders, neoclouds, events and sync status', async t => {
   const f = await setup(t);
   const admin = await f.as(ADMIN);
   const accounts = (await admin.get('/api/admin/accounts')).data.accounts;
   assert.equal(accounts.length, 4);
   const sample = accounts.find(a => a.company === 'Sample Labs');
-  assert.equal(sample.ordersCount, 7);
-  assert.ok(sample.premiumsPaid > 0);
-  assert.deepEqual((await admin.get('/api/admin/accounts?q=meridian')).data.accounts.map(a => a.email), ['credit@meridian.example']);
-  assert.deepEqual((await admin.get('/api/admin/accounts?role=provider')).data.accounts.map(a => a.company), ['Northwind Compute']);
-  const csv = await fetch(f.origin + '/api/admin/accounts.csv', { headers: { Cookie: admin.cookie } });
-  const text = await csv.text();
-  assert.match(text, /^id,email,company,role,kyb,stage,phone,ordersCount,premiumsPaid,lastActiveAt,createdAt\n/);
-  assert.ok(!/scrypt|password/i.test(text), 'no password hashes in the export');
+  assert.equal(sample.ordersCount, 6);
   const d = (await admin.get(`/api/admin/accounts/${sample.id}`)).data;
-  assert.equal(d.orders.length, 7);
-  assert.ok(d.payments.every(p => !('number' in p) && (p.amount > 0 ? p.last4 === '4242' : p.brand === null && p.last4 === null)));
-  assert.ok(d.payments.some(p => p.amount === 0), 'the sample fixed-price positions are recorded with nothing paid');
-  assert.ok(d.emails.length > 7 && d.events.length > 7);
+  assert.equal(d.orders.length, 6);
+  assert.ok(d.payments.every(p => !('number' in p) && p.last4 === '4242'));
+  assert.ok(d.payouts.some(p => p.direction === 'Fee held until delivery'), 'money movements come from the ledger');
+  assert.ok(d.emails.length > 6 && d.events.length > 6);
   const note = await admin.post(`/api/admin/accounts/${sample.id}/notes`, { text: 'Walked through the cap flow on the call.' });
   assert.equal(note.status, 201);
-  assert.equal(note.data.note.author, ADMIN);
   const changed = await admin.post(`/api/admin/accounts/${sample.id}`, { stage: 'kyb', phone: '+1 415 555 0100' });
   assert.deepEqual([changed.data.account.stage, changed.data.account.phone], ['kyb', '+1 415 555 0100']);
-  assert.equal((await admin.post(`/api/admin/accounts/${sample.id}`, { stage: 'won' })).status, 400);
-  assert.equal((await admin.get('/api/admin/accounts/acc_missing')).status, 404);
-  const made = await admin.post('/api/admin/accounts', { email: 'cfo@prospect.example', password: 'meeting-2026', company: 'Prospect AI', role: 'buyer', stage: 'lead', kyb: 'pending' });
-  assert.equal(made.status, 201);
-  assert.equal((await f.anonymous.post('/api/auth/sign-in', { email: 'cfo@prospect.example', password: 'meeting-2026' })).data.home, '/dashboard');
   assert.ok((await admin.get('/api/admin/orders?status=settled')).data.orders.every(o => o.status === 'settled'));
-  assert.equal((await admin.get('/api/admin/orders?status=bogus')).status, 400);
+  assert.equal((await admin.get('/api/admin/orders?status=reserving')).status, 400, 'the old reservation states are gone');
   const neoclouds = (await admin.get('/api/admin/neoclouds')).data.neoclouds;
-  assert.deepEqual(neoclouds.map(n => n.name), ['Helix Cloud', 'Northwind Compute']);
-  assert.equal(neoclouds.find(n => n.name === 'Northwind Compute').ownerEmail, PROVIDER);
+  assert.deepEqual(neoclouds.map(n => n.name), ['Helix Cloud', 'Northwind Compute', 'Reference Cloud']);
   assert.equal((await admin.get('/api/admin/events?limit=5')).data.events.length, 5);
   const sync = (await admin.get('/api/admin/sync')).data;
-  assert.deepEqual([sync.configured, sync.tables.accounts, sync.tables.orders], [false, 5, 7]);
-  const unconfigured = await admin.post('/api/admin/sync');
-  assert.equal(unconfigured.status, 409);
-  assert.match(unconfigured.data.error.message, /not configured/);
+  assert.deepEqual([sync.configured, sync.tables.accounts, sync.tables.orders], [false, 4, 6]);
+  assert.equal((await admin.post('/api/admin/sync')).status, 409);
   const reset = await admin.post(`/api/admin/accounts/${sample.id}/reset`);
   assert.equal(reset.data.account.demoNow, '2026-10-23T12:00:00.000Z');
 });
 
-test('integration events: an account sees its own orders, an admin sees everything', async t => {
+test('integration events: an account sees its own contracts’ webhooks, an admin sees everything', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
-  const lender = await f.as('credit@meridian.example');
+  const lender = await f.as(LENDER);
   const admin = await f.as(ADMIN);
-  const { order } = await buy(buyer);
-  const own = (await buyer.get(`/api/integration/events?orderRef=${order.ref}`)).data.events;
-  assert.deepEqual(own.map(e => e.type), ['reservation.requested']);
+  const settled = (await buyer.get('/api/orders')).data.orders.find(o => o.status === 'settled');
+  const own = (await buyer.get(`/api/integration/events?orderRef=${settled.ref}`)).data.events;
+  assert.deepEqual(own.map(e => e.type).filter(type => type !== 'usage.recorded'), ['contract.booked', 'contract.claimed', 'delivery.started', 'contract.settled', 'payout.released']);
   assert.deepEqual(Object.keys(own[0]).sort(), ['at', 'direction', 'httpStatus', 'id', 'orderRef', 'payload', 'type']);
-  assert.equal((await lender.get(`/api/integration/events?orderRef=${order.ref}`)).status, 404);
+  assert.equal((await lender.get(`/api/integration/events?orderRef=${settled.ref}`)).status, 404);
   assert.equal((await lender.get('/api/integration/events')).data.events.length, 0);
   assert.ok((await admin.get('/api/integration/events')).data.events.length > 10);
 });
@@ -368,23 +349,60 @@ test('review fixes: a short DEMO_SEED_PASSWORD fails in production, failed sign-
   const g = await setup(t);
   const nw = await g.as(PROVIDER);
   const b = await g.as(BUYER);
-  const { order } = await buy(b, { kind: 'cap', region: 'US East', gpu: 'H100' });
-  assert.ok(!('accountId' in (await nw.get(`/api/orders/${order.ref}`)).data.order), 'no buyer account id on the provider view');
-  assert.ok((await nw.get('/api/provider/orders')).data.incoming.every(o => !('accountId' in o)));
+  const settled = (await b.get('/api/orders')).data.orders.find(o => o.status === 'settled');
+  assert.ok(!('accountId' in (await nw.get(`/api/orders/${settled.ref}`)).data.order), 'no buyer account id on the provider view');
+  const stages = (await nw.get('/api/provider/orders')).data;
+  assert.ok(['booked', 'active', 'settled', 'closed'].flatMap(k => stages[k]).every(o => !('accountId' in o) && !('holder_id' in o)));
   assert.equal((await nw.post('/api/provider/settings', { webhookUrl: 'http://hooks.northwind.example' })).status, 400, 'https only');
   assert.equal((await b.get('/api/statementsXcsv')).status, 404, 'a dot in a route is literal');
 });
 
-test('portfolio history runs from the first index print to the demo clock, synthetic prints included', async t => {
+/* ---------- grep gates ---------- */
+
+const BANNED_CONSOLE = [/buyback/i, /buy back/i, /window average/i, /window-average/i, /index-mark/i];
+
+test('grep gate: no buyback, window average or index mark in rendered console pages or console API JSON', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
-  const put = await buy(buyer, { kind: 'floor', gpu: 'H100', region: 'US East' });
-  await buyer.post('/api/demo/advance', { days: 60 });
-  const p = (await buyer.get('/api/portfolio')).data;
-  assert.equal(p.history.at(-1).date, '2026-12-22');
-  assert.ok(p.history[0].date <= '2026-07-20', `starts at the first print, got ${p.history[0].date}`);
-  const h7 = p.positions.find(x => x.id === 'H7');
-  assert.ok(h7.history.length > 150 && h7.history[0].date === '2026-07-18');
-  const floor = p.positions.find(x => x.orderRef === put.order.ref);
-  assert.ok(floor.valuation.premiumPaid > 0 && floor.valuation.totalHours === put.order.gpuHours, 'puts carry premiumPaid and totalHours like calls');
+  const provider = await f.as(PROVIDER);
+  const admin = await f.as(ADMIN);
+  const ref = (await buyer.get('/api/orders')).data.orders[0].ref;
+  const reads = [
+    [buyer, ['/dashboard', '/offers', '/orders', `/orders/${ref}`, '/checkout', '/api/portfolio', '/api/orders', `/api/orders/${ref}`, '/api/offers', '/api/statements', '/api/emails', '/api/transfers', '/api/integration/events']],
+    [provider, ['/provider', '/api/provider/overview', '/api/provider/exposure', '/api/provider/orders', '/api/provider/contracts', '/api/provider/settlements', '/api/provider/payouts', '/api/provider/events']],
+    [admin, ['/admin', '/api/admin/accounts', '/api/admin/orders', '/api/admin/events']],
+  ];
+  for (const [client, paths] of reads) {
+    for (const path of paths) {
+      const response = await client.get(path);
+      assert.equal(response.status, 200, path);
+      const text = typeof response.data === 'string' ? response.data : JSON.stringify(response.data);
+      for (const banned of BANNED_CONSOLE) assert.doesNotMatch(text, banned, `${path} ${banned}`);
+    }
+  }
+});
+
+test('grep gate: no console money path reads a market price or the index, so no payout comes from one', () => {
+  // make-whole is the only price-based amount, and it lives in lib/booking/billing.mjs
+  for (const file of ['lib/orders.mjs', 'lib/payments.mjs', 'lib/clock.mjs', 'lib/console-contracts.mjs', 'lib/settlement.mjs', 'lib/provider.mjs', 'lib/booking/console-clock.mjs', 'lib/neocloud.mjs']) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /billingRateAt|rateAt\(|latestRate|freshRate|valuation\.mjs|prices\.mjs|windowAverage|composedSeries/, file);
+    assert.doesNotMatch(source, /buyback|buy back|floor_to_holder|resale_to_holder/i, file);
+  }
+});
+
+test('the real-time timer moves contracts of accounts that are not sample accounts, and leaves sample accounts and clocks ahead alone', async t => {
+  const { createContractTimer } = await import('../lib/clock.mjs');
+  const { db, f, buyer } = await golden(t);
+  const signup = await f.anonymous.post('/api/auth/sign-up', { email: 'ops@newco.example', password: 'a-long-password', company: 'NewCo', role: 'buyer' });
+  assert.equal(signup.status, 201);
+  const newco = f.client(signup.headers.get('set-cookie').split(';')[0]);
+  const mine = await bookA(newco);
+  const sample = await bookA(buyer);
+  const later = Date.parse('2026-12-25T06:00:00Z');
+  const timer = createContractTimer({ now: () => later, intervalMs: 0, logger: { error() {} } });
+  assert.ok(timer.runOnce(db) >= 1);
+  assert.equal((await detail(newco, mine.ref)).order.status, 'lapsed', 'a new account’s contract lapses on real time');
+  assert.equal((await detail(buyer, sample.ref)).order.status, 'booked', 'the sample account runs only on its own clock');
+  assertLedgerInvariants(db);
 });

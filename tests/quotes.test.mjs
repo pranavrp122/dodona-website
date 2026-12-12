@@ -11,13 +11,15 @@ import { publishRate } from '../lib/rates/feed.mjs';
 import { publishCurve } from '../lib/rates/curves.mjs';
 import { writeModelParams } from '../lib/rates/params-store.mjs';
 import { seedPostedRates } from '../lib/rates/neocloud-rates.mjs';
+import { PUBLIC_SUPPLIER_ID } from '../lib/booking/stand-ins.mjs';
 
 const golden = JSON.parse(readFileSync(new URL('./golden/capstrip-v1.json', import.meta.url), 'utf8'));
 const A = golden.cap_quotes[0];
 const NOW = Date.parse(A.inputs.as_of);
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
-const H100 = { supplierId: 'nc_northwind', gpuModel: 'H100', region: 'US East' };
+// a quote with no named supplier prices on the public supplier, which has no login account
+const H100 = { supplierId: PUBLIC_SUPPLIER_ID, gpuModel: 'H100', region: 'US East' };
 const capA = { kind: 'cap', gpuModel: 'H100', region: 'US East', gpus: A.inputs.gpus, windowStart: A.inputs.window_start, windowEnd: A.inputs.window_end, claimBy: A.inputs.claim_by, capRate: A.inputs.cap };
 
 const fresh = () => {
@@ -35,7 +37,7 @@ test('a stored cap quote carries its full input and output, model id, params ver
   const q = createQuote(db, capA, { at: NOW, accountId: 'acc_1' });
   assert.equal(q.fee.totalMicro, A.outputs.fee_total_micro);
   const [row] = all(db, 'SELECT * FROM quotes');
-  assert.deepEqual([row.id, row.kind, row.supplier_id, row.account_id, row.model_id, row.bookable], [q.id, 'cap', 'nc_northwind', 'acc_1', 'capstrip-ou-jump-v1', 1]);
+  assert.deepEqual([row.id, row.kind, row.supplier_id, row.account_id, row.model_id, row.bookable], [q.id, 'cap', PUBLIC_SUPPLIER_ID, 'acc_1', 'capstrip-ou-jump-v1', 1]);
   assert.deepEqual([row.fee_total_micro, row.platform_fee_micro, row.supplier_fee_micro], [A.outputs.fee_total_micro, A.outputs.platform_fee_micro, A.outputs.supplier_fee_micro]);
   assert.equal(row.rate_micro, 3190000);
   assert.equal(row.as_of, A.inputs.as_of.replace('Z', '.000Z'));

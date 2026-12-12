@@ -35,14 +35,14 @@ test('seeded accounts sign in and are routed to their console by role', async t 
   }
   const buyer = await f.as(BUYER);
   const { data } = await buyer.get('/api/account');
-  assert.deepEqual(Object.keys(data.account).sort(), ['autoConfirm', 'company', 'createdAt', 'demoNow', 'email', 'home', 'id', 'kyb', 'lastActiveAt', 'neocloud', 'phone', 'role', 'scenario', 'stage']);
+  assert.deepEqual(Object.keys(data.account).sort(), ['company', 'createdAt', 'demoNow', 'email', 'home', 'id', 'kyb', 'lastActiveAt', 'neocloud', 'phone', 'role', 'scenario', 'stage']);
   assert.equal(data.account.company, 'Sample Labs');
   assert.equal(data.account.kyb, 'verified');
   assert.equal(data.account.demoNow, '2026-10-23T12:00:00.000Z');
   const provider = await f.as('ops@northwind.example');
   const nw = (await provider.get('/api/account')).data.account;
   assert.deepEqual(nw.neocloud.name, 'Northwind Compute');
-  assert.equal(nw.autoConfirm, true);
+  assert.ok(!('autoConfirm' in nw), 'no confirm step: booking reserves capacity');
 });
 
 test('sign-in failures, sign-out and the signed-out state', async t => {
@@ -212,7 +212,7 @@ test('the offer board lists caps, floors and locks from both neoclouds with filt
     else assert.ok(offer.premiumPerGpuHour >= 0.01, `${offer.kind} premium`);
     assert.ok(offer.availableGpus > 0 && offer.availableGpus <= offer.maxGpus);
   }
-  assert.ok(data.offers.filter(o => o.kind === 'floor').every(o => /usually bought by providers/i.test(o.note)));
+  assert.ok(data.offers.filter(o => o.kind === 'floor').every(o => o.indicative && !o.bookable && /indicative/i.test(o.note)));
   const h100 = (await f.anonymous.get('/api/offers?gpu=H100&kind=cap')).data.offers;
   assert.ok(h100.length >= 3 && h100.every(o => o.gpu === 'H100' && o.kind === 'cap'));
   const one = await f.anonymous.get(`/api/offers/${h100[0].id}`);
@@ -220,7 +220,7 @@ test('the offer board lists caps, floors and locks from both neoclouds with filt
   assert.equal((await f.anonymous.get('/api/offers/of_missing')).status, 404);
 });
 
-test('an order from an offer carries the full breakdown; a cap pays its premium now and a lock pays nothing now', async t => {
+test('an order from an offer carries the full breakdown; a cap pays its fee now and a fixed price its deposit', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
   const offer = await firstOffer(buyer, 'cap');
@@ -230,18 +230,24 @@ test('an order from an offer carries the full breakdown; a cap pays its premium 
   const hours = 16 * (Date.parse(offer.end) - Date.parse(offer.start)) / 3600000;
   assert.equal(order.status, 'pending_payment');
   assert.equal(order.gpuHours, hours);
-  // the engine's fee for these hours, rounded up to the micro-dollar, then up to the cent for the card payment
-  assert.equal(order.breakdown.premiumTotal, Math.ceil(ceilMicro(offer.premiumPerGpuHour * hours) / 1e4) / 100);
+  // the engine's fee for these hours, rounded up to the micro-dollar; Dodona's 15% share comes out of it at a terminal state
+  assert.equal(order.breakdown.premiumTotal, ceilMicro(offer.premiumPerGpuHour * hours) / 1e6);
   assert.match(order.quoteId, /^q_/);
-  assert.equal(order.breakdown.platformFee, Math.round(order.breakdown.premiumTotal * 0.15 * 100) / 100);
+  assert.ok(Math.abs(order.breakdown.platformFee - order.breakdown.premiumTotal * 0.15) < 1e-5);
   assert.ok(!('bookingFee' in order.breakdown), 'no flat per-order fee');
-  assert.equal(order.breakdown.payNow, order.breakdown.premiumTotal, 'a cap pays the premium up front and nothing else');
+  assert.equal(order.breakdown.payNow, order.breakdown.premiumTotal, 'a cap pays its fee up front and nothing else');
   assert.equal(order.breakdown.breakEven, Math.round((offer.strike + offer.premiumPerGpuHour) * 100) / 100);
   assert.equal(order.payNow, order.breakdown.payNow, 'flat copy of the breakdown');
-  const lock = await buyer.post('/api/orders', { offerId: (await firstOffer(buyer, 'lock')).id, count: 8 });
-  assert.equal(lock.data.order.premiumTotal, 0);
-  assert.equal(lock.data.order.payNow, 0);
-  assert.equal(lock.data.order.breakEven, null);
+  const lockOffer = await firstOffer(buyer, 'lock');
+  assert.ok(lockOffer.depositPerGpu > 0, 'a fixed-price offer shows its deposit');
+  const lock = (await buyer.post('/api/orders', { offerId: lockOffer.id, count: 8 })).data.order;
+  assert.equal(lock.premiumTotal, 0);
+  assert.ok(Math.abs(lock.payNow - lockOffer.depositPerGpu * 8) < 0.01, 'a fixed price pays its deposit at booking');
+  assert.equal(lock.breakEven, null);
+  const floor = await firstOffer(buyer, 'floor');
+  assert.deepEqual([floor.indicative, floor.bookable], [true, false]);
+  const refused = await buyer.post('/api/orders', { offerId: floor.id, count: 8 });
+  assert.deepEqual([refused.status, refused.data.error.code], [422, 'FLOOR_NOT_BOOKABLE']);
   for (const [body, status] of [[{ offerId: offer.id, count: 4 }, 400], [{ offerId: offer.id, count: 129 }, 400], [{ offerId: 'of_nope', count: 8 }, 404], [{ offerId: offer.id, count: 8, extra: 1 }, 400]]) {
     assert.equal((await buyer.post('/api/orders', body)).status, status, JSON.stringify(body));
   }
@@ -252,14 +258,16 @@ test('an order from an offer carries the full breakdown; a cap pays its premium 
 test('a custom order is priced like /api/quote at the demo clock and checked at the boundary', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
-  const custom = { gpu: 'H100', count: 8, start: '2026-11-20T00:00:00Z', end: '2026-11-27T00:00:00Z', kind: 'floor', strike: 2.5 };
+  const custom = { gpu: 'H100', count: 8, start: '2026-11-20T00:00:00Z', end: '2026-11-27T00:00:00Z', kind: 'cap', strike: 3.5 };
   const made = await buyer.post('/api/orders', { custom });
   assert.equal(made.status, 201);
-  assert.equal(made.data.order.kind, 'floor');
+  assert.equal(made.data.order.kind, 'cap');
   assert.equal(made.data.order.neocloud.name, 'Northwind Compute');
-  assert.equal(made.data.order.breakEven, Math.round((2.5 - made.data.order.premiumPerGpuHour) * 100) / 100);
+  assert.equal(made.data.order.breakEven, Math.round((3.5 + made.data.order.premiumPerGpuHour) * 100) / 100);
+  const floor = await buyer.post('/api/orders', { custom: { ...custom, kind: 'floor', strike: 2.5 } });
+  assert.deepEqual([floor.status, floor.data.error.code], [422, 'FLOOR_NOT_BOOKABLE'], 'a floor is indicative only');
   assert.equal((await buyer.post('/api/orders', { custom: { ...custom, count: 0 } })).status, 400);
-  const soon = await buyer.post('/api/orders', { custom: { ...custom, kind: 'cap', strike: 3.5, start: '2026-10-24T00:00:00Z', end: '2026-10-31T00:00:00Z' } });
+  const soon = await buyer.post('/api/orders', { custom: { ...custom, start: '2026-10-24T00:00:00Z', end: '2026-10-31T00:00:00Z' } });
   assert.deepEqual([soon.status, soon.data.error.code], [422, 'CLAIM_BY_INVALID'], 'the default claim-by would already have passed');
   const long = await buyer.post('/api/orders', { custom: { ...custom, end: '2026-12-25T00:00:00Z' } });
   assert.deepEqual([long.status, long.data.error.code], [422, 'WINDOW_INVALID'], 'longer than 31 days');
@@ -270,7 +278,7 @@ test('a custom order is priced like /api/quote at the demo clock and checked at 
   assert.equal((await admin.post('/api/orders', { custom })).status, 403, 'admins do not buy');
 });
 
-test('mock payment: success reserves capacity, declines answer 402 and leave the order unpaid', async t => {
+test('payment books a contract: capacity reserved, the fee held and the advance released; declines answer 402 and leave the order unpaid', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
   const offer = await firstOffer(buyer, 'cap');
@@ -284,41 +292,40 @@ test('mock payment: success reserves capacity, declines answer 402 and leave the
   assert.equal((await buyer.get(`/api/orders/${order.ref}`)).data.order.status, 'pending_payment');
   const paid = await buyer.post(`/api/orders/${order.ref}/pay`, { card: card() });
   assert.equal(paid.status, 200);
-  assert.equal(paid.data.order.status, 'reserving');
+  assert.equal(paid.data.order.status, 'booked');
+  assert.match(paid.data.order.contractId, /^ct_/);
   assert.deepEqual(paid.data.order.payment, { method: 'card', brand: 'Visa', last4: '4242' });
   assert.equal((await buyer.post(`/api/orders/${order.ref}/pay`, { card: card() })).status, 409, 'cannot pay twice');
   const detail = (await buyer.get(`/api/orders/${order.ref}`)).data;
-  assert.deepEqual(detail.events.map(e => [e.type, e.direction]), [['reservation.requested', 'dodona_to_neocloud']]);
-  assert.deepEqual(detail.payouts.map(p => p.direction).sort(), ['premium_to_dodona', 'premium_to_neocloud']);
-  const split = Object.fromEntries(detail.payouts.map(p => [p.direction, p.amount]));
-  assert.equal(Math.round((split.premium_to_neocloud + split.premium_to_dodona) * 100) / 100, order.premiumTotal);
-  assert.deepEqual(detail.emails.map(e => e.subject), [`Receipt for ${order.ref}`]);
+  assert.deepEqual(detail.events.map(e => [e.type, e.to]), [['contract.booked', 'booked']]);
+  assert.deepEqual(detail.movements.map(m => m.memo), ['fee', 'advance']);
+  const c = detail.contract;
+  assert.equal(c.feeTotal, order.premiumTotal);
+  assert.equal(c.claimIncrementGpus, 8);
+  assert.equal(c.advanceFraction, 0.25);
+  assert.ok(Math.abs(c.held + c.advanced - c.feeTotal) < 1e-6, 'everything not advanced stays held');
+  assert.equal(c.released, 0, 'Dodona and the supplier are paid only at a terminal state');
+  assert.deepEqual(detail.emails.map(e => e.subject), [`Booked ${c.id}`]);
   const other = await f.as('credit@meridian.example');
   assert.equal((await other.get(`/api/orders/${order.ref}`)).status, 404, 'other accounts cannot see it');
   assert.equal((await other.post(`/api/orders/${order.ref}/pay`, { card: card() })).status, 404);
 });
 
-test('a lock confirms with nothing to pay and moves on exactly like a paid cap', async t => {
+test('a fixed price takes its deposit by card at booking and goes straight to booked', async t => {
   const f = await setup(t);
   const buyer = await f.as(BUYER);
-  const cap = (await buyer.post('/api/orders', { offerId: (await firstOffer(buyer, 'cap')).id, count: 8 })).data.order;
-  const capPaid = await buyer.post(`/api/orders/${cap.ref}/pay`, { card: card() });
   const lock = (await buyer.post('/api/orders', { offerId: (await firstOffer(buyer, 'lock')).id, count: 8 })).data.order;
-  assert.equal(lock.payNow, 0);
-  const confirmed = await buyer.post(`/api/orders/${lock.ref}/pay`, {});
-  assert.equal(confirmed.status, 200, 'no card is needed when nothing is due');
-  assert.equal(confirmed.data.order.status, capPaid.data.order.status, 'same post-payment status as a paid cap');
-  assert.equal(confirmed.data.order.status, 'reserving');
-  assert.deepEqual(confirmed.data.order.payment, { method: 'none', brand: null, last4: null });
-  assert.equal((await buyer.post(`/api/orders/${lock.ref}/pay`, {})).status, 409, 'cannot confirm twice');
+  assert.ok(lock.payNow > 0);
+  assert.equal((await buyer.post(`/api/orders/${lock.ref}/pay`, {})).data.error.code, 'invalid_card', 'the deposit needs a card');
+  const confirmed = await buyer.post(`/api/orders/${lock.ref}/pay`, { card: card() });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.data.order.status, 'booked');
   const detail = (await buyer.get(`/api/orders/${lock.ref}`)).data;
-  assert.deepEqual(detail.events.map(e => [e.type, e.direction]), [['reservation.requested', 'dodona_to_neocloud']]);
-  assert.deepEqual(detail.payouts, [], 'no premium to split');
-  const receipt = detail.emails.find(e => e.subject === `Receipt for ${lock.ref}`);
-  assert.ok(receipt.body.includes('Nothing was charged now') && receipt.body.includes('compute bill comes at settlement'));
-  assert.ok(!/payment of \$/.test(receipt.body));
-  const still = (await buyer.post('/api/orders', { offerId: (await firstOffer(buyer, 'cap')).id, count: 8 })).data.order;
-  assert.equal((await buyer.post(`/api/orders/${still.ref}/pay`, {})).data.error.code, 'invalid_card', 'a cap still needs a card');
+  assert.deepEqual(detail.movements.map(m => m.memo), ['deposit']);
+  assert.equal(detail.contract.deposit, lock.payNow);
+  assert.equal(detail.contract.claimedGpus, 8, 'both sides are committed at booking');
+  assert.equal(detail.contract.claimBy, null);
+  assert.ok(detail.emails[0].body.includes('Deposit held until delivery'));
 });
 
 test('no card number or CVC is stored or logged anywhere', async t => {
@@ -342,44 +349,51 @@ test('Luhn check and card brands', () => {
   assert.deepEqual(['4242424242424242', '5555555555554444', '2223003122003222', '378282246310005', '6011111111111117'].map(brandOf), ['Visa', 'Mastercard', 'Mastercard', 'Amex', 'Card']);
 });
 
-test('GET /api/portfolio reads the signed-in account’s paid orders from the database', async t => {
+test('GET /api/portfolio reads the signed-in account’s contracts from the database', async t => {
   const f = await setup(t);
   assert.equal((await f.anonymous.get('/api/portfolio')).status, 401);
   const buyer = await f.as(BUYER);
   const { status, data } = await buyer.get('/api/portfolio');
   assert.equal(status, 200);
   assert.equal(data.ok, true);
-  for (const key of ['asOf', 'prices', 'account', 'kpis', 'positions', 'history', 'alerts', 'fleets', 'provider']) assert.ok(key in data, key);
+  for (const key of ['asOf', 'account', 'kpis', 'positions', 'history', 'alerts']) assert.ok(key in data, key);
   assert.equal(data.asOf, '2026-10-23');
-  assert.deepEqual(data.positions.map(p => p.id), ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7']);
+  assert.equal(data.positions.length, 6, 'the seeded contracts the account still holds or settled');
   for (const p of data.positions) assert.match(p.orderRef, /^DOD-[A-Z]{6}$/);
-  assert.deepEqual(data.positions.map(p => p.kind), ['lock', 'call', 'lock', 'offtake', 'offtake', 'lock', 'call']);
-  assert.ok(data.positions.every(p => typeof p.orderStatus === 'string' && p.deliveryChoice === 'deliver'));
+  assert.deepEqual(new Set(data.positions.map(p => p.orderStatus)), new Set(['settled', 'lapsed', 'delivering', 'claimed', 'booked']));
+  assert.ok(data.positions.every(p => p.contract && /^ct_/.test(p.contract.id)), 'each position carries its contract');
   assert.equal(data.account.organisation, 'Sample Labs');
-  assert.equal(data.fleets.length, 0, 'buyers carry no lender facilities');
-  const floor = await buyer.post('/api/orders', { offerId: (await firstOffer(buyer, 'floor')).id, count: 8 });
-  await buyer.post(`/api/orders/${floor.data.order.ref}/pay`, { card: card() });
-  const after = (await buyer.get('/api/portfolio')).data;
-  const put = after.positions.find(p => p.orderRef === floor.data.order.ref);
-  assert.equal(put.kind, 'put');
-  assert.ok(put.valuation.value >= 0 && put.valuation.breakEven < put.pricePerGpuHour);
-  assert.equal(after.kpis.putCount, 1);
+  const text = JSON.stringify(data);
+  for (const banned of [/buyback/i, /window average/i, /index-mark/i]) assert.doesNotMatch(text, banned);
   const lender = await f.as('credit@meridian.example');
   const book = (await lender.get('/api/portfolio')).data;
-  assert.equal(book.fleets.length, 3);
-  assert.equal(book.positions.length, 0);
+  assert.equal(book.positions.length, 0, 'the lender holds no contracts');
 });
 
-test('GET /api/index flags synthetic prints after the real as-of date and stops at the demo clock', async t => {
+test('GET /api/index and /api/prices are off unless INDEX_DISPLAY_LICENSED is on', async t => {
+  const f = await setup(t);
+  const buyer = await f.as(BUYER);
+  assert.equal((await buyer.get('/api/index?gpu=H100&from=2026-10-10')).status, 404);
+  assert.equal((await f.anonymous.get('/api/index?gpu=H100')).status, 404);
+  assert.equal((await f.anonymous.get('/api/prices')).status, 404);
+  const footer = (await buyer.get('/orders')).data;
+  assert.match(footer, /posted rate/);
+  assert.doesNotMatch(footer, /Ornn/, 'the console footer names the index only when its display is licensed');
+});
+
+test('with INDEX_DISPLAY_LICENSED on, GET /api/index flags synthetic prints after the real as-of date and stops at the demo clock', async t => {
+  process.env.INDEX_DISPLAY_LICENSED = 'true';
+  t.after(() => { delete process.env.INDEX_DISPLAY_LICENSED; });
   const f = await setup(t);
   const buyer = await f.as(BUYER);
   const { data } = await buyer.get('/api/index?gpu=H100&from=2026-10-10');
   assert.equal(data.points.at(-1).date, '2026-10-23');
   assert.deepEqual(data.points.filter(p => p.synthetic).map(p => p.date), ['2026-10-18', '2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23']);
-  const again = (await buyer.get('/api/index?gpu=H100&from=2026-10-10')).data;
-  assert.deepEqual(again.points, data.points, 'prints are stored and reused');
+  assert.deepEqual((await buyer.get('/api/index?gpu=H100&from=2026-10-10')).data.points, data.points, 'prints are stored and reused');
   assert.equal((await buyer.get('/api/index?gpu=TPU')).status, 400);
   assert.ok((await f.anonymous.get('/api/index?gpu=H100')).data.points.every(p => !p.synthetic), 'signed out sees real prints only');
+  assert.equal((await f.anonymous.get('/api/prices')).status, 200);
+  assert.match((await buyer.get('/orders')).data, /Ornn daily index, for display only/);
 });
 
 test('with the platform off every platform route and page is a 404 and the dashboard shows an in-progress page', async t => {
@@ -423,7 +437,7 @@ test('an older database loses the flat fee column once, keeps its rows and amoun
   applySchema(db, '2026-10-24T00:00:00.000Z');
   assert.ok(!columns().includes('booking_fee'), 'the column is dropped');
   assert.equal(db.prepare('SELECT version FROM schema_version').get().version, SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 9);
+  assert.equal(SCHEMA_VERSION, 11);
   assert.equal(db.prepare("SELECT pay_now FROM orders WHERE ref = 'DOD-OLD'").get().pay_now, 136.4, 'recorded amounts stay as they were');
   assert.equal(db.prepare("SELECT amount FROM payments WHERE id = 'pay_old'").get().amount, 136.4);
   applySchema(db, '2026-10-25T00:00:00.000Z');

@@ -55,6 +55,15 @@
 .form-page .form-message[data-state=loading]{color:var(--muted)}
 .form-page .signup-note{color:var(--muted);margin-top:6px}
 
+/* hosted booking page */
+.book-mode{margin-top:18px;font-size:13px;font-weight:600}
+.book-quote{margin:14px 0 0;border-top:1px solid var(--ink)}
+.book-quote>div{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--border)}
+.book-quote dt{font-size:14px;color:var(--muted)}
+.book-quote dd{margin:0;font-size:15px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.book-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.form-error{margin-top:16px;font-size:14px;font-weight:600;color:#9b1c1c}
+
 @media (max-width:900px){
   .form-page{grid-template-columns:1fr;gap:40px;padding-block:40px 64px}
   .form-intro{position:static}

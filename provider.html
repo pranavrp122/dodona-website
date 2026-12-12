@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Provider portal — Dodona</title>
-  <meta name="description" content="Provider portal for your neocloud: capacity, reservations, contracts, settlements, payouts and the integration log.">
+  <meta name="description" content="Provider portal for your neocloud with capacity, contracts, exposure by day, settlements, payouts and the integration log.">
   <meta name="robots" content="noindex">
   <!-- CANONICAL -->
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
@@ -119,7 +119,7 @@
       <section class="d-signin c-ctr" id="p-gate" aria-labelledby="p-gate-h" hidden>
         <p class="eyebrow">Dodona · Provider portal</p>
         <h1 id="p-gate-h">Sign in as a provider</h1>
-        <p id="p-gate-text">This portal is for neoclouds that supply the compute behind Dodona contracts. Sign in with a provider account to see capacity, reservations, contracts and payouts.</p>
+        <p id="p-gate-text">This portal is for neoclouds that supply the compute behind Dodona contracts. Sign in with a provider account to see capacity, contracts, exposure and payouts.</p>
         <div class="d-signin-acts">
           <a class="btn btn-primary" href="/sign-in"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg><span>Sign in</span></a>
           <a class="btn" id="p-gate-home" href="/dashboard" hidden><span>Go to your console</span></a>
@@ -145,16 +145,18 @@
 
         <div class="c-grid" data-screens="overview">
           <section class="c-ctr c-s7" aria-labelledby="p-cap-h">
-            <div class="c-ctr-h"><div><h2 id="p-cap-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-cpu"/></svg>Capacity <span class="tag d-tag-demo">demo data</span></h2><p>GPUs per type and region, reserved for Dodona orders and still free.</p></div></div>
+            <div class="c-ctr-h"><div><h2 id="p-cap-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-cpu"/></svg>Capacity <span class="tag d-tag-demo">demo data</span></h2><p>GPUs per type and region, reserved by booked contracts and still free.</p></div></div>
             <div class="c-ctr-b" id="p-capacity"><p class="d-muted">Capacity loads with JavaScript.</p></div>
           </section>
           <section class="c-ctr c-s5" aria-labelledby="p-inc-h">
-            <div class="c-ctr-h"><div><h2 id="p-inc-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-wallet"/></svg>Income</h2><p>This month and to date.</p></div></div>
+            <div class="c-ctr-h"><div><h2 id="p-inc-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-wallet"/></svg>Fee held and released</h2><p>The fee held until delivery against what has been released to you, then income this month and to date.</p></div></div>
+            <div id="p-fees"></div>
             <div id="p-income"><p class="d-empty">Income loads with JavaScript.</p></div>
           </section>
           <section class="c-ctr c-s4" aria-labelledby="p-pend-h">
-            <div class="c-ctr-h"><div><h2 id="p-pend-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-inbox"/></svg>Waiting for you</h2><p>Reservations to confirm or decline.</p></div></div>
-            <div class="c-ctr-b p-pending"><p class="c-big-num" id="p-pending">—</p><p class="fine" id="p-pending-note">Auto-confirm status loads with JavaScript.</p>
+            <div class="c-ctr-h"><div><h2 id="p-pend-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-gauge"/></svg>Advance tier</h2><p>How much of your fee share is advanced when a buyer books.</p></div></div>
+            <div class="c-ctr-b p-pending"><div id="p-tier"><p class="fine">Your tier loads with JavaScript.</p></div>
+              <p class="fine" id="p-pending-note"></p>
               <a class="btn btn-sm" href="#orders"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-arrow-right"/></svg><span>Open orders</span></a></div>
           </section>
           <section class="c-ctr c-s4" aria-labelledby="p-next-h">
@@ -169,54 +171,52 @@
 
         <div class="c-stack" data-screens="orders" hidden>
           <section class="c-ctr" aria-labelledby="p-in-h">
-            <div class="c-ctr-h"><div><h2 id="p-in-h">Incoming <span class="c-count" id="p-in-count"></span></h2><p>Paid orders Dodona asked you to reserve. Confirming holds the capacity shown; declining releases it and refunds the buyer through escrow.</p></div></div>
-            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Incoming reservation requests</caption>
-              <thead><tr><th scope="col">Order</th><th scope="col">GPUs</th><th scope="col">Window</th><th scope="col">Terms</th><th scope="col">Capacity held</th><th scope="col">Decision</th></tr></thead>
+            <div class="c-ctr-h"><div><h2 id="p-in-h">Booked, waiting for a claim <span class="c-count" id="p-in-count"></span></h2><p>The capacity is reserved from booking. By claim-by the buyer claims all or part of the GPUs. Whatever is not claimed lapses, its capacity comes back to you and its fee is kept.</p></div></div>
+            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Booked contracts waiting for a claim</caption>
+              <thead><tr><th scope="col">Order</th><th scope="col">GPUs</th><th scope="col">Window</th><th scope="col">Claim by</th><th scope="col">Terms</th><th scope="col" class="r">Fee held</th></tr></thead>
               <tbody id="p-incoming"></tbody></table></div>
           </section>
           <section class="c-ctr" aria-labelledby="p-act-h">
-            <div class="c-ctr-h"><div><h2 id="p-act-h">Active <span class="c-count" id="p-act-count"></span></h2><p>Reserved or delivering. Usage is reported daily (GPUs × 24 hours) and the running window average updates with each print.</p></div></div>
-            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Reserved and delivering orders</caption>
-              <thead><tr><th scope="col">Order</th><th scope="col">GPUs</th><th scope="col">Window</th><th scope="col">Status</th><th scope="col" class="r">Usage reported</th><th scope="col" class="r">Running average</th></tr></thead>
+            <div class="c-ctr-h"><div><h2 id="p-act-h">Claimed and delivering <span class="c-count" id="p-act-count"></span></h2><p>Claimed GPUs are take-or-pay for the window. Each hour bills at the lower of the cap and your posted rate.</p></div></div>
+            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Claimed and delivering contracts</caption>
+              <thead><tr><th scope="col">Order</th><th scope="col">GPUs</th><th scope="col">Window</th><th scope="col">Status</th><th scope="col">Terms</th><th scope="col" class="r">Fee held</th></tr></thead>
               <tbody id="p-active"></tbody></table></div>
           </section>
           <section class="c-ctr" aria-labelledby="p-set-h">
-            <div class="c-ctr-h"><div><h2 id="p-set-h">Settled and closed <span class="c-count" id="p-set-count"></span></h2><p>Settled on the window average of the daily index, or closed without delivery.</p></div></div>
-            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Settled and closed orders</caption>
-              <thead><tr><th scope="col">Order</th><th scope="col">GPUs</th><th scope="col">Window</th><th scope="col">Status</th><th scope="col" class="r">Window average</th></tr></thead>
+            <div class="c-ctr-h"><div><h2 id="p-set-h">Settled and closed <span class="c-count" id="p-set-count"></span></h2><p>Settled after the window and the dispute window, or closed by a lapse or a cancellation.</p></div></div>
+            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Settled and closed contracts</caption>
+              <thead><tr><th scope="col">Order</th><th scope="col">GPUs</th><th scope="col">Window</th><th scope="col">Status</th><th scope="col" class="r">Paid to you</th></tr></thead>
               <tbody id="p-settled"></tbody></table></div>
           </section>
         </div>
 
         <div class="c-stack" data-screens="contracts" hidden>
           <section class="c-ctr" aria-labelledby="p-con-h">
-            <div class="c-ctr-h"><div><h2 id="p-con-h">Caps sold and floors bought <span class="c-count" id="p-con-count"></span></h2><p>Value is <span class="tag d-tag-model">model</span> at the expected window average. Positive helps you and negative costs you.</p></div></div>
+            <div class="c-ctr-h"><div><h2 id="p-con-h">Contracts on your capacity <span class="c-count" id="p-con-count"></span></h2><p>Every price cap and fixed price sold on your GPUs, with the fee held until delivery and the fee released to you.</p></div></div>
             <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Contracts on your capacity</caption>
-              <thead><tr><th scope="col">Contract</th><th scope="col">GPUs</th><th scope="col">Window</th><th scope="col" class="r">Strike</th><th scope="col" class="r">Premium</th><th scope="col" class="r">Expected average</th><th scope="col" class="r">Value</th></tr></thead>
+              <thead><tr><th scope="col">Contract</th><th scope="col">Kind</th><th scope="col" class="r">GPUs</th><th scope="col">Window</th><th scope="col" class="r">Cap or price</th><th scope="col" class="r">Fee or deposit</th><th scope="col" class="r">Held</th><th scope="col" class="r">Released</th></tr></thead>
               <tbody id="p-contracts"></tbody></table></div>
           </section>
           <section class="c-ctr" aria-labelledby="p-wi-h">
-            <div class="c-ctr-h"><div><h2 id="p-wi-h">What if the window average lands at…</h2><p>Both sides at once. A sold cap loses as the average rises above its strike; a bought floor gains as it falls below. Figures are net of premium.</p></div></div>
-            <div class="c-ctr-b p-whatif">
-              <label for="p-wi-in"><span>Window average of the daily index</span><output id="p-wi-out" for="p-wi-in">—</output></label>
-              <input type="range" id="p-wi-in" min="0.5" max="6" step="0.05" value="2.5">
-              <div id="p-wi-sum"></div>
-            </div>
+            <div class="c-ctr-h"><div><h2 id="p-wi-h">Exposure by day</h2><p>For each day ahead, the GPUs reserved and claimed, the capped notional (the cap or fixed price times the GPU-hours held that day) and the fee held and released on contracts live that day.</p></div></div>
+            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Exposure by day</caption>
+              <thead><tr><th scope="col">Day</th><th scope="col" class="r">Reserved GPUs</th><th scope="col" class="r">Claimed GPUs</th><th scope="col" class="r">Capped notional</th><th scope="col" class="r">Fee held</th><th scope="col" class="r">Fee released</th></tr></thead>
+              <tbody id="p-exposure"></tbody></table></div>
           </section>
         </div>
 
         <div class="c-stack" data-screens="settlements" hidden>
           <section class="c-ctr" aria-labelledby="p-stl-h">
-            <div class="c-ctr-h"><div><h2 id="p-stl-h">Settlement statements <span class="c-count" id="p-stl-count"></span></h2><p>Computed when a window ends, on the window average of the daily index.</p></div>
+            <div class="c-ctr-h"><div><h2 id="p-stl-h">Settlement statements <span class="c-count" id="p-stl-count"></span></h2><p>Every closed contract. A settled one bills each delivered hour at the lower of the cap and your posted rate.</p></div>
               <button type="button" class="btn btn-sm" data-act="csv"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span>Export CSV</span></button></div>
             <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Settlement statements</caption>
-              <thead><tr><th scope="col">Order</th><th scope="col" class="r">Window average</th><th scope="col" class="r">Strike</th><th scope="col" class="r">GPU-hours</th><th scope="col" class="r">Compute bill</th><th scope="col" class="r">Premium</th><th scope="col" class="r">Saving or payout</th><th scope="col">Computed</th></tr></thead>
+              <thead><tr><th scope="col">Order</th><th scope="col">Status</th><th scope="col" class="r">Compute bill</th><th scope="col" class="r">Delivered GPU-hours</th><th scope="col" class="r">Paid to you</th><th scope="col" class="r">Fee refund</th><th scope="col" class="r">Make-whole</th><th scope="col" class="r">Owed by you</th></tr></thead>
               <tbody id="p-settlements"></tbody></table></div>
           </section>
           <section class="c-ctr" aria-labelledby="p-pay-h">
-            <div class="c-ctr-h"><div><h2 id="p-pay-h">Payouts <span class="c-count" id="p-pay-count"></span></h2><p>Premium shares at payment and compute bills a day after settlement, all through the escrow agent.</p></div></div>
+            <div class="c-ctr-h"><div><h2 id="p-pay-h">Payouts <span class="c-count" id="p-pay-count"></span></h2><p>Each amount released to you through the escrow agent, from the advance at booking to the release at close.</p></div></div>
             <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Payouts</caption>
-              <thead><tr><th scope="col">Order</th><th scope="col">What</th><th scope="col" class="r">Amount</th><th scope="col">Status</th><th scope="col">Due</th><th scope="col">Paid</th></tr></thead>
+              <thead><tr><th scope="col">Order</th><th scope="col">What</th><th scope="col" class="r">Amount</th><th scope="col">Paid</th></tr></thead>
               <tbody id="p-payouts"></tbody></table></div>
           </section>
         </div>
@@ -238,7 +238,7 @@
             </div>
           </section>
           <section class="c-ctr c-s6" aria-labelledby="p-hook-h">
-            <div class="c-ctr-h"><div><h2 id="p-hook-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-webhook"/></svg>Webhook endpoint</h2><p>Where Dodona sends reservation requests.</p></div></div>
+            <div class="c-ctr-h"><div><h2 id="p-hook-h"><svg class="ic c-h-ic" aria-hidden="true" focusable="false"><use href="#i-webhook"/></svg>Webhook endpoint</h2><p>Where Dodona sends contract and delivery events.</p></div></div>
             <form class="c-ctr-b p-hook" id="p-hook-form" novalidate>
               <div class="field"><label for="p-hook-url">Webhook URL</label><input id="p-hook-url" name="webhookUrl" type="url" inputmode="url" maxlength="300" placeholder="https://ops.your-cloud.example/dodona" autocomplete="off" aria-describedby="p-hook-help"><p class="fine" id="p-hook-help">Must start with https://. Leave it empty to clear it.</p></div>
               <p class="field-error" id="p-hook-err" role="alert"></p>
@@ -249,8 +249,10 @@
 
         <div class="c-grid" data-screens="settings" hidden>
           <section class="c-ctr c-s6" aria-labelledby="p-res-h">
-            <div class="c-ctr-h"><div><h2 id="p-res-h">Reservation handling</h2><p>How your neocloud answers reservation requests.</p></div></div>
-            <div class="d-toggles"><label class="d-toggle"><span><b>Auto-confirm reservations</b><span class="d-sub p-wrap">When on, each request confirms automatically within the hour. When off, requests wait in Orders for you to confirm or decline.</span></span><input type="checkbox" id="p-auto"></label></div>
+            <div class="c-ctr-h"><div><h2 id="p-res-h">Advance tiers</h2><p>Capacity is reserved at booking, so there is nothing to confirm. The share of your fee advanced at booking rises with your clean deliveries.</p></div></div>
+            <div class="d-scroll"><table class="d-table p-table"><caption class="visually-hidden">Advance tiers</caption>
+              <thead><tr><th scope="col">Clean deliveries</th><th scope="col" class="r">Advanced at booking</th></tr></thead>
+              <tbody id="p-tiers"></tbody></table></div>
           </section>
           <section class="c-ctr c-s6" aria-labelledby="p-co-h">
             <div class="c-ctr-h"><div><h2 id="p-co-h">Company details</h2><p>From your account. The founders' admin view can change these.</p></div></div>
@@ -261,7 +263,7 @@
     </main>
   </div>
 
-  <footer class="d-footer"><div class="d-footer-inner"><p>Ornn index data is demonstration only; not licensed for commercial valuation. Capacity, orders, payouts and messages on this page are simulated.</p><div class="footer-links"><a href="/">Back to Dodona</a><a href="/docs/neocloud-api">Integration guide</a><a href="/privacy">Privacy</a><!-- CONTACT_LINK --></div></div></footer>
+  <footer class="d-footer"><div class="d-footer-inner"><p>Capacity, contracts, payouts and messages on this page are simulated.</p><div class="footer-links"><a href="/">Back to Dodona</a><a href="/docs/neocloud-api">Integration guide</a><a href="/privacy">Privacy</a><!-- CONTACT_LINK --></div></div></footer>
   <div class="d-toasts" id="d-toasts" role="status" aria-live="polite"></div>
 </body>
 </html>

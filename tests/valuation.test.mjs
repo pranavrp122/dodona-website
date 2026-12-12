@@ -1,58 +1,46 @@
+// Valuation method posted-rate-v1 for the sample contract values board: marks on a supplier's posted rate, never an index.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  marketStats, weeklyVol, hazardFromBond, basisFactor, monthlySlices, valueContract, valuationHistory, fleetMark, ltvStatus, METHOD_VERSION,
-} from '../lib/valuation.mjs';
+import { readFileSync } from 'node:fs';
+import * as valuation from '../lib/valuation.mjs';
+import { seriesStats, weeklyVol } from '../lib/prints.mjs';
 
+const { hazardFromBond, basisFactor, monthlySlices, valueContract, valuationHistory, fleetMark, ltvStatus, METHOD_VERSION, RANGE_SIGMA } = valuation;
 const close = (actual, expected, tolerance = 1e-6) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not within ${tolerance} of ${expected}`);
-const flat = (price, days = 30, last = '2026-10-18') => Array.from({ length: days }, (_, i) => {
-  const date = new Date(Date.parse(last + 'T00:00:00Z') - (days - 1 - i) * 86400000).toISOString().slice(0, 10);
-  return [date, price];
-});
-const wiggly = flat(3).map(([date], i) => [date, 3 * Math.exp(0.04 * Math.sin(i))]);
 const base = {
   gpu: 'H100', count: 1, pricePerGpuHour: 2, start: '2026-10-18', end: '2026-10-19', region: 'US East', config: 'SXM-IB',
   provider: { label: 'Test provider', creditTier: 'A', bondPriceCents: 100 }, termType: 'take-or-pay',
 };
+const flat = (price, days = 30, last = '2026-10-18') => Array.from({ length: days }, (_, i) => [new Date(Date.parse(last + 'T00:00:00Z') - (days - 1 - i) * 86400000).toISOString().slice(0, 10), price]);
 
-test('market stats give zero vol and drift on a flat series and clamp then halve drift', () => {
-  const stats = marketStats(flat(3));
-  assert.equal(stats.spot, 3);
-  assert.equal(stats.vol, 0);
-  assert.equal(stats.drift, 0);
+test('the valuation module reads no index: no index statistics, no index import, a posted-rate method id', () => {
+  for (const name of ['marketStats', 'weeklyVol', 'forwardPrice', 'DRIFT_CLAMP']) assert.ok(!(name in valuation), name);
+  assert.equal(METHOD_VERSION, 'posted-rate-v1');
+  assert.doesNotMatch(readFileSync(new URL('../lib/valuation.mjs', import.meta.url), 'utf8'), /prices\.mjs|ornn|index-mark/i);
+  assert.throws(() => valueContract(base, flat(3), { today: '2026-10-18' }), /posted rate/, 'a series is refused, only a rate is accepted');
+  assert.throws(() => valueContract(base, 0, { today: '2026-10-18' }), /posted rate/);
+});
+
+test('index display statistics live with the display: zero vol on a flat series, clamped and halved drift, weekly sampling', () => {
+  const stats = seriesStats(flat(3));
+  assert.deepEqual([stats.spot, stats.vol, stats.drift], [3, 0, 0]);
   const rising = flat(1).map(([date], i) => [date, Math.exp(0.01 * i)]);
-  close(marketStats(rising).rawDrift, 3.65);
-  close(marketStats(rising).drift, 0.15);
-});
-
-test('volatility uses weekly changes when there are at least eight weekly points', () => {
+  close(seriesStats(rising).rawDrift, 3.65);
+  close(seriesStats(rising).drift, 0.15);
   const weeklyCycle = flat(3, 64).map(([date], i) => [date, 3 * (1 + 0.05 * Math.sin(2 * Math.PI * i / 7))]);
-  const stats = marketStats(weeklyCycle);
-  assert.equal(stats.volSampling, 'weekly');
-  close(stats.vol, 0, 1e-9);
-  const trend = flat(1, 64).map(([date], i) => [date, Math.exp(0.01 * i + (i % 7 === 0 ? 0 : 0.02))]);
-  const weekly = [];
-  for (let i = 63; i >= 0; i -= 7) weekly.unshift(trend[i][1]);
-  const returns = weekly.slice(1).map((p, i) => Math.log(p / weekly[i]));
-  const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
-  const sd = Math.sqrt(returns.reduce((a, r) => a + (r - mean) ** 2, 0) / (returns.length - 1));
-  close(marketStats(trend).vol, sd * Math.sqrt(52));
+  assert.equal(seriesStats(weeklyCycle).volSampling, 'weekly');
+  close(seriesStats(weeklyCycle).vol, 0, 1e-9);
+  assert.equal(weeklyVol(flat(3, 30).map(([, p], i) => p * Math.exp(0.04 * Math.sin(i)))).volSampling, 'daily');
 });
 
-test('volatility falls back to daily changes below eight weekly points', () => {
-  const short = flat(3, 30).map(([date], i) => [date, 3 * Math.exp(0.04 * Math.sin(i))]);
-  const result = weeklyVol(short.map(([, p]) => p));
-  assert.equal(result.volSampling, 'daily');
-  assert.ok(result.vol > 0);
-  assert.equal(marketStats(short).volSampling, 'daily');
-});
-
-test('hazard comes from the bond price and basis multiplies region by config', () => {
+test('hazard comes from the bond price; the posted rate is regional, so only the config adjusts it', () => {
   close(hazardFromBond(78), 0.11 / 0.6);
   assert.equal(hazardFromBond(100), 0);
   assert.equal(hazardFromBond(104), 0);
-  close(basisFactor('Europe', 'PCIe'), 1.04 * 0.85);
+  close(basisFactor('Europe', 'PCIe'), 0.85);
+  assert.equal(basisFactor('Europe', 'SXM-IB'), 1);
   assert.throws(() => basisFactor('Mars', 'PCIe'));
+  assert.throws(() => basisFactor('US East', 'NVL72'));
 });
 
 test('monthly slices cover the remaining window only', () => {
@@ -64,47 +52,48 @@ test('monthly slices cover the remaining window only', () => {
   close(started.reduce((sum, s) => sum + s.hours, 0), 2 * (14 + 30) * 24);
 });
 
-test('known input: one GPU for one day, flat $3 index, $2 contract, risk-free provider', () => {
-  const result = valueContract(base, flat(3), { today: '2026-10-18' });
+test('known input: one GPU for one day, $3 posted rate, $2 contract, risk-free provider', () => {
+  const result = valueContract(base, 3, { today: '2026-10-18' });
   const t = 0.5 / 365;
   close(result.value, 24 * (3 - 2) * Math.exp(-0.05 * t));
   close(result.remainingHours, 24);
   close(result.remainingCost, 48);
-  close(result.low, result.value);
-  close(result.high, result.value);
   close(result.forwardAvg, 3);
+  assert.equal(result.postedRate, 3);
   assert.equal(result.methodVersion, METHOD_VERSION);
   assert.equal(result.asOf, '2026-10-18');
   assert.equal(result.inputs.pricePerGpuHour, 2);
+  assert.equal(result.inputs.rangeSigma, RANGE_SIGMA);
 });
 
 test('credit hazard shrinks the value toward zero', () => {
   const contract = { ...base, end: '2027-10-18' };
-  const safe = valueContract(contract, flat(3), { today: '2026-10-18' });
-  const risky = valueContract({ ...contract, provider: { ...base.provider, bondPriceCents: 78 } }, flat(3), { today: '2026-10-18' });
+  const safe = valueContract(contract, 3, { today: '2026-10-18' });
+  const risky = valueContract({ ...contract, provider: { ...base.provider, bondPriceCents: 78 } }, 3, { today: '2026-10-18' });
   assert.ok(risky.value < safe.value && risky.value > 0);
 });
 
-test('a higher contract price gives a lower value', () => {
+test('a higher contract price gives a lower value, and a higher posted rate a higher one', () => {
   const contract = { ...base, end: '2027-04-18', count: 64 };
-  const values = [1.5, 2, 2.5, 3, 3.5].map(K => valueContract({ ...contract, pricePerGpuHour: K }, wiggly, { today: '2026-10-18' }).value);
-  values.slice(1).forEach((value, i) => assert.ok(value < values[i]));
+  const byPrice = [1.5, 2, 2.5, 3, 3.5].map(K => valueContract({ ...contract, pricePerGpuHour: K }, 3, { today: '2026-10-18' }).value);
+  byPrice.slice(1).forEach((value, i) => assert.ok(value < byPrice[i]));
+  const byRate = [2, 3, 4].map(rate => valueContract(contract, rate, { today: '2026-10-18' }).value);
+  byRate.slice(1).forEach((value, i) => assert.ok(value > byRate[i]));
 });
 
 test('the cancel option is worth at least the take-or-pay contract', () => {
   for (const K of [1, 3, 5]) {
     const contract = { ...base, pricePerGpuHour: K, end: '2027-06-01', count: 8 };
-    const takeOrPay = valueContract(contract, wiggly, { today: '2026-10-18' });
-    const cancel = valueContract({ ...contract, termType: 'usage-with-cancel' }, wiggly, { today: '2026-10-18' });
+    const takeOrPay = valueContract(contract, 3, { today: '2026-10-18' });
+    const cancel = valueContract({ ...contract, termType: 'usage-with-cancel' }, 3, { today: '2026-10-18' });
     assert.ok(cancel.value >= takeOrPay.value - 1e-9);
     assert.ok(cancel.value >= 0);
   }
-  const underwater = { ...base, pricePerGpuHour: 5, termType: 'usage-with-cancel', end: '2027-01-01' };
-  assert.equal(valueContract(underwater, flat(3), { today: '2026-10-18' }).value, 0);
+  assert.equal(valueContract({ ...base, pricePerGpuHour: 5, termType: 'usage-with-cancel', end: '2027-01-01' }, 3, { today: '2026-10-18' }).value, 0);
 });
 
 test('zero remaining hours value to zero', () => {
-  const result = valueContract({ ...base, start: '2026-01-01', end: '2026-06-01' }, flat(3), { today: '2026-10-18' });
+  const result = valueContract({ ...base, start: '2026-01-01', end: '2026-06-01' }, 3, { today: '2026-10-18' });
   assert.equal(result.value, 0);
   assert.equal(result.remainingHours, 0);
   assert.equal(result.remainingCost, 0);
@@ -113,45 +102,39 @@ test('zero remaining hours value to zero', () => {
 
 test('cents on the dollar is remaining cost plus value over remaining cost', () => {
   const contract = { ...base, count: 100, end: '2027-03-01', pricePerGpuHour: 3.4 };
-  const result = valueContract(contract, wiggly, { today: '2026-10-18' });
+  const result = valueContract(contract, 3, { today: '2026-10-18' });
   close(result.centsOnDollar, (result.remainingCost + result.value) / result.remainingCost * 100);
   assert.ok(result.value < 0 && result.centsOnDollar < 100);
 });
 
-test('the range brackets the value and widens with volatility', () => {
-  const contract = { ...base, count: 16, end: '2027-10-18' };
-  const result = valueContract(contract, wiggly, { today: '2026-10-18' });
-  assert.ok(result.low < result.value && result.value < result.high);
+test('the range brackets the value and widens with tenor at the model volatility', () => {
+  const short = valueContract({ ...base, count: 16, end: '2026-11-18' }, 3, { today: '2026-10-18' });
+  const long = valueContract({ ...base, count: 16, end: '2027-10-18' }, 3, { today: '2026-10-18' });
+  assert.ok(long.low < long.value && long.value < long.high);
+  assert.ok((long.high - long.low) / long.value > (short.high - short.low) / short.value);
 });
 
-test('a Kalshi settle blends 50/50 with the model forward', () => {
-  const contract = { ...base, start: '2026-11-01', end: '2026-12-01' };
-  const plain = valueContract(contract, flat(3), { today: '2026-10-18' });
-  const blended = valueContract(contract, flat(3), { today: '2026-10-18', kalshiImpliedSettle: { '2026-11': 4 } });
-  close(blended.forwardAvg, 3.5);
-  assert.ok(blended.value > plain.value);
-});
-
-test('valuation history rolls the date and spot over the last ninety days', () => {
-  const series = flat(3, 120).map(([date], i) => [date, 2 + i / 100]);
+test('valuation history rolls the date at the same posted rate, so only the hours run off', () => {
   const contract = { ...base, start: '2026-06-01', end: '2027-06-01', count: 10 };
-  const history = valuationHistory(contract, series);
+  const history = valuationHistory(contract, 3, { today: '2026-10-18' });
   assert.equal(history.length, 90);
   assert.equal(history.at(-1).date, '2026-10-18');
-  close(history.at(-1).value, valueContract(contract, series, { today: '2026-10-18' }).value);
+  close(history.at(-1).value, valueContract(contract, 3, { today: '2026-10-18' }).value);
+  assert.ok(history[0].value > history.at(-1).value, 'fewer hours left, less value');
 });
 
-test('fleet mark uses the income approach with a residual and flags the loan-to-value', () => {
-  const mark = fleetMark({ gpu: 'H100', units: 10, installedOn: '2026-10-18', usefulLifeMonths: 12, loanBalance: 140000 }, flat(3), { today: '2026-10-18' });
+test('fleet mark uses the income approach at the posted rate with a residual and flags the loan-to-value', () => {
+  const mark = fleetMark({ gpu: 'H100', units: 10, installedOn: '2026-10-18', usefulLifeMonths: 12, loanBalance: 140000 }, 3, { today: '2026-10-18' });
   let income = 0;
   for (let m = 0; m < 12; m++) income += 3 * 720 * 0.75 * Math.exp(-0.05 * (m + 0.5) / 12);
   close(mark.unitValue, income * 1.1, 1e-6);
   close(mark.fleetValue, income * 11, 1e-5);
   close(mark.ltv, 140000 / (income * 11));
+  assert.equal(mark.postedRate, 3);
   assert.equal(mark.ltvStatus, 'watch');
   assert.equal(ltvStatus(0.59), 'ok');
   assert.equal(ltvStatus(0.75), 'breach');
-  const spent = fleetMark({ gpu: 'A100', units: 1, installedOn: '2020-01-01', loanBalance: 1 }, flat(1), { today: '2026-10-18' });
+  const spent = fleetMark({ gpu: 'A100', units: 1, installedOn: '2020-01-01', loanBalance: 1 }, 1, { today: '2026-10-18' });
   assert.equal(spent.fleetValue, 0);
   assert.equal(spent.ltvStatus, 'breach');
 });

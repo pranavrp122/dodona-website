@@ -14,6 +14,7 @@ import { createApiKey } from '../lib/api/keys.mjs';
 import { apiRoutes } from '../lib/api/routes.mjs';
 import { ACTIONS_PER_TEN_MINUTES, MAX_BODY_BYTES } from '../lib/api/dispatcher.mjs';
 import { rateAt } from '../lib/rates/feed.mjs';
+import { PUBLIC_SUPPLIER_ID } from '../lib/booking/stand-ins.mjs';
 import { reserve, release, setCapacity, listCapacity } from '../lib/provider-api/capacity.mjs';
 import {
   emit, deliverDue, verifySignature, signatureHeader, isBlockedAddress, retryDelayMs, RETRY_WINDOW_MS, MAX_PAYLOAD_BYTES,
@@ -24,17 +25,14 @@ const BUYER = 'demo@dodona.markets';
 const START = Date.parse('2026-10-23T12:00:00Z');
 const MINUTE = 60 * 1000;
 const day = offset => new Date(START + offset * 24 * 60 * MINUTE).toISOString().slice(0, 10);
-
-// stand-in for the quote endpoints of a later stage, so the publishable-key rule can be tested now
-const STUB_QUOTES = [
-  { method: 'POST', path: '/v1/quotes', operationId: 'createQuoteStub', summary: 'Stub quote', scope: 'supplier', publishable: true, run: () => ({ object: 'quote', id: 'qt_stub' }) },
-  { method: 'GET', path: '/v1/quotes/{id}', operationId: 'getQuoteStub', summary: 'Stub quote', scope: 'supplier', publishable: true, run: ({ params }) => ({ object: 'quote', id: params.id }) },
-];
+// golden case A moved to the fixture clock: 64 H100 for a week starting 15 days 9 hours out, claim-by three days before, cap $3.50
+const WINDOW = { window_start: '2026-11-07T21:00:00Z', window_end: '2026-11-14T21:00:00Z' };
+const CAP = { kind: 'cap', gpu_model: 'H100', region: 'US East', gpus: 64, ...WINDOW, claim_by: '2026-11-04T21:00:00Z', cap_rate_micro: 3_500_000 };
 
 let idem = 0;
 async function setup(t, options = {}) {
   const db = openDatabase(':memory:');
-  const f = await platformFixture({ computeReconcileMs: 0, webhookWorkerMs: 0, db, extraApiRoutes: STUB_QUOTES, ...options });
+  const f = await platformFixture({ computeReconcileMs: 0, webhookWorkerMs: 0, db, ...options });
   t.after(() => f.cleanup());
   assert.equal((await f.anonymous.get('/api/offers')).status, 200, 'boots and seeds the database');
   const api = key => async (method, path, body, headers = {}) => {
@@ -52,7 +50,15 @@ async function setup(t, options = {}) {
   createAccount(db, { email: 'ops@helix.example', passwordHash: 'not-a-real-hash', company: 'Helix Cloud', role: 'provider', neocloudId: 'nc_helix', at });
   const northwind = api(keyFor(PROVIDER));
   const helix = api(keyFor('ops@helix.example'));
-  return { f, db, api, keyFor, northwind, helix, at };
+  // two suppliers of the test's own, with no seeded contracts, events or capacity, each with a posted H100 rate
+  const fresh = {};
+  for (const [id, name, email] of [['nc_alpha', 'Alpha Cloud', 'ops@alpha.example'], ['nc_beta', 'Beta Cloud', 'ops@beta.example']]) {
+    insert(db, 'neoclouds', { id, name }, at);
+    createAccount(db, { email, passwordHash: 'not-a-real-hash', company: name, role: 'provider', neocloudId: id, at });
+    fresh[id] = api(keyFor(email));
+    assert.equal((await fresh[id]('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 3_190_000 })).status, 200);
+  }
+  return { f, db, api, keyFor, northwind, helix, alpha: fresh.nc_alpha, beta: fresh.nc_beta, at };
 }
 
 const assertError = (response, status, code, param) => {
@@ -80,9 +86,10 @@ test('a provider key acts for its own neocloud; publishable keys reach only quot
   assertError(await pk('GET', '/v1/account'), 403, 'PUBLISHABLE_KEY_NOT_ALLOWED');
   assertError(await pk('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 3_190_000 }), 403, 'PUBLISHABLE_KEY_NOT_ALLOWED');
   assertError(await pk('GET', '/v1/webhook_endpoints'), 403, 'PUBLISHABLE_KEY_NOT_ALLOWED');
-  assert.deepEqual((await pk('POST', '/v1/quotes', {})).data, { object: 'quote', id: 'qt_stub' });
-  assert.deepEqual((await pk('GET', '/v1/quotes/qt_1')).data, { object: 'quote', id: 'qt_1' });
-  assertError(await pk('POST', '/v1/quotes', {}, { 'Idempotency-Key': null }), 400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key');
+  const priced = await pk('POST', '/v1/quotes', CAP, { 'Idempotency-Key': null });
+  assert.equal(priced.status, 201, 'a publishable key may quote without an Idempotency-Key');
+  assert.equal((await pk('GET', `/v1/quotes/${priced.data.id}`)).data.id, priced.data.id);
+  assertError(await sk('POST', '/v1/quotes', CAP, { 'Idempotency-Key': null }), 400, 'IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key');
   const buyerKey = s.api(s.keyFor(BUYER));
   for (const [method, path] of [['PUT', '/v1/rates'], ['PUT', '/v1/capacity'], ['GET', '/v1/capacity'], ['GET', '/v1/webhook_endpoints'], ['GET', '/v1/events'], ['POST', '/v1/quotes']]) {
     assertError(await buyerKey(method, path, method === 'GET' ? undefined : {}), 403, 'ACCOUNT_NOT_ALLOWED');
@@ -122,20 +129,20 @@ test('PUT /v1/rates appends the posted rate to the feed for the key’s supplier
 test('PUT and GET /v1/capacity set and read days for the key’s supplier only, and never drop below what is reserved', async t => {
   const s = await setup(t);
   const body = { gpu_model: 'H100', region: 'US East', days: [{ day: day(10), reservable: 64 }, { day: day(11), reservable: 64 }] };
-  const put = await s.northwind('PUT', '/v1/capacity', body);
+  const put = await s.alpha('PUT', '/v1/capacity', body);
   assert.equal(put.status, 200);
   assert.deepEqual(put.data.data.map(d => [d.object, d.day, d.reservable, d.reserved, d.available]), [['capacity_day', day(10), 64, 0, 64], ['capacity_day', day(11), 64, 0, 64]]);
-  assert.equal((await s.northwind('PUT', '/v1/capacity', body)).status, 200, 'PUT is naturally idempotent');
-  assert.equal((await s.northwind('GET', `/v1/capacity?gpu_model=H100&from=${day(11)}`)).data.data.length, 1);
-  assert.deepEqual((await s.helix('GET', '/v1/capacity')).data.data, [], 'another supplier sees nothing');
-  reserve(s.db, { supplierId: 'nc_northwind', gpuModel: 'H100', region: 'US East', windowStart: `${day(10)}T00:00:00Z`, windowEnd: `${day(12)}T00:00:00Z`, gpus: 48 });
-  assertError(await s.northwind('PUT', '/v1/capacity', { ...body, days: [{ day: day(10), reservable: 32 }] }), 409, 'INVALID_STATE', 'days[0].reservable');
-  assert.equal((await s.northwind('GET', '/v1/capacity')).data.data[0].available, 16);
-  assertError(await s.northwind('PUT', '/v1/capacity', { ...body, days: [{ day: '2026-02-30', reservable: 1 }] }), 400, 'INVALID_REQUEST', 'days[0].day');
-  assertError(await s.northwind('PUT', '/v1/capacity', { ...body, days: [{ day: day(10), reservable: -1 }] }), 400, 'INVALID_REQUEST', 'days[0].reservable');
-  assertError(await s.northwind('PUT', '/v1/capacity', { ...body, days: [] }), 400, 'INVALID_REQUEST', 'days');
-  assertError(await s.northwind('PUT', '/v1/capacity', { ...body, days: [{ day: day(10), reservable: 1 }, { day: day(10), reservable: 2 }] }), 400, 'INVALID_REQUEST', 'days');
-  assertError(await s.northwind('GET', '/v1/capacity?from=soon'), 400, 'INVALID_REQUEST', 'from');
+  assert.equal((await s.alpha('PUT', '/v1/capacity', body)).status, 200, 'PUT is naturally idempotent');
+  assert.equal((await s.alpha('GET', `/v1/capacity?gpu_model=H100&from=${day(11)}`)).data.data.length, 1);
+  assert.deepEqual((await s.beta('GET', '/v1/capacity')).data.data, [], 'another supplier sees nothing');
+  reserve(s.db, { supplierId: 'nc_alpha', gpuModel: 'H100', region: 'US East', windowStart: `${day(10)}T00:00:00Z`, windowEnd: `${day(12)}T00:00:00Z`, gpus: 48 });
+  assertError(await s.alpha('PUT', '/v1/capacity', { ...body, days: [{ day: day(10), reservable: 32 }] }), 409, 'INVALID_STATE', 'days[0].reservable');
+  assert.equal((await s.alpha('GET', '/v1/capacity')).data.data[0].available, 16);
+  assertError(await s.alpha('PUT', '/v1/capacity', { ...body, days: [{ day: '2026-02-30', reservable: 1 }] }), 400, 'INVALID_REQUEST', 'days[0].day');
+  assertError(await s.alpha('PUT', '/v1/capacity', { ...body, days: [{ day: day(10), reservable: -1 }] }), 400, 'INVALID_REQUEST', 'days[0].reservable');
+  assertError(await s.alpha('PUT', '/v1/capacity', { ...body, days: [] }), 400, 'INVALID_REQUEST', 'days');
+  assertError(await s.alpha('PUT', '/v1/capacity', { ...body, days: [{ day: day(10), reservable: 1 }, { day: day(10), reservable: 2 }] }), 400, 'INVALID_REQUEST', 'days');
+  assertError(await s.alpha('GET', '/v1/capacity?from=soon'), 400, 'INVALID_REQUEST', 'from');
 });
 
 test('reserve takes every day of the window or none, release gives it back', () => {
@@ -224,18 +231,18 @@ test('the forgery guard refuses loopback, private, link-local and metadata hosts
 
 test('GET /v1/events lists the supplier’s events oldest first with a cursor, and nothing of another supplier', async t => {
   const s = await setup(t);
-  const events = [1, 2, 3].map(n => emit(s.db, { type: 'test.ping', supplierId: 'nc_northwind', data: { n } }, s.at));
-  emit(s.db, { type: 'test.ping', supplierId: 'nc_helix', data: { n: 99 } }, s.at);
-  const page = (await s.northwind('GET', '/v1/events?limit=2')).data;
+  const events = [1, 2, 3].map(n => emit(s.db, { type: 'test.ping', supplierId: 'nc_alpha', data: { n } }, s.at));
+  emit(s.db, { type: 'test.ping', supplierId: 'nc_beta', data: { n: 99 } }, s.at);
+  const page = (await s.alpha('GET', '/v1/events?limit=2')).data;
   assert.deepEqual([page.data.map(e => e.id), page.has_more], [events.slice(0, 2).map(e => e.id), true]);
   assert.deepEqual(page.data[0], { object: 'event', id: events[0].id, type: 'test.ping', created_at: s.at, data: { n: 1 } });
-  const rest = (await s.northwind('GET', `/v1/events?starting_after=${page.data[1].id}`)).data;
+  const rest = (await s.alpha('GET', `/v1/events?starting_after=${page.data[1].id}`)).data;
   assert.deepEqual([rest.data.map(e => e.id), rest.has_more], [[events[2].id], false]);
-  assert.deepEqual((await s.helix('GET', '/v1/events')).data.data.map(e => e.data.n), [99]);
-  assertError(await s.helix('GET', `/v1/events?starting_after=${events[0].id}`), 400, 'INVALID_REQUEST', 'starting_after');
-  assertError(await s.northwind('GET', '/v1/events?limit=0'), 400, 'INVALID_REQUEST', 'limit');
-  assert.throws(() => emit(s.db, { type: 'Not A Type', supplierId: 'nc_northwind' }));
-  assert.throws(() => emit(s.db, { type: 'test.ping', supplierId: 'nc_northwind', data: { blob: 'x'.repeat(MAX_PAYLOAD_BYTES) } }), /too large/);
+  assert.deepEqual((await s.beta('GET', '/v1/events')).data.data.map(e => e.data.n), [99]);
+  assertError(await s.beta('GET', `/v1/events?starting_after=${events[0].id}`), 400, 'INVALID_REQUEST', 'starting_after');
+  assertError(await s.alpha('GET', '/v1/events?limit=0'), 400, 'INVALID_REQUEST', 'limit');
+  assert.throws(() => emit(s.db, { type: 'Not A Type', supplierId: 'nc_alpha' }));
+  assert.throws(() => emit(s.db, { type: 'test.ping', supplierId: 'nc_alpha', data: { blob: 'x'.repeat(MAX_PAYLOAD_BYTES) } }), /too large/);
 });
 
 /* ---------- delivery ---------- */
@@ -360,14 +367,15 @@ test('verifySignature accepts only a fresh, matching signature', () => {
 /* ---------- limits, OpenAPI ---------- */
 test('supplier writes are rate limited per key with 429 and Retry-After', async t => {
   const s = await setup(t);
-  for (let i = 0; i < ACTIONS_PER_TEN_MINUTES; i++) {
-    const response = await s.northwind('PUT', '/v1/capacity', { gpu_model: 'H100', region: 'US East', days: [{ day: day(10), reservable: i }] });
+  // setup's rate post was the first write
+  for (let i = 1; i < ACTIONS_PER_TEN_MINUTES; i++) {
+    const response = await s.alpha('PUT', '/v1/capacity', { gpu_model: 'H100', region: 'US East', days: [{ day: day(10), reservable: i }] });
     assert.equal(response.status, 200, `write ${i + 1}`);
   }
-  const limited = await s.northwind('PUT', '/v1/capacity', { gpu_model: 'H100', region: 'US East', days: [{ day: day(10), reservable: 1 }] });
+  const limited = await s.alpha('PUT', '/v1/capacity', { gpu_model: 'H100', region: 'US East', days: [{ day: day(10), reservable: 1 }] });
   assertError(limited, 429, 'RATE_LIMITED');
   assert.ok(Number(limited.headers.get('retry-after')) > 0);
-  assert.equal((await s.helix('PUT', '/v1/capacity', { gpu_model: 'H100', region: 'Europe', days: [{ day: day(10), reservable: 1 }] })).status, 200, 'another key has its own budget');
+  assert.equal((await s.beta('PUT', '/v1/capacity', { gpu_model: 'H100', region: 'Europe', days: [{ day: day(10), reservable: 1 }] })).status, 200, 'another key has its own budget');
 });
 
 test('the OpenAPI document parses, lists every route in the table, and every documented path is served', async t => {
@@ -377,7 +385,7 @@ test('the OpenAPI document parses, lists every route in the table, and every doc
   const doc = response.data;
   assert.equal(doc.openapi, '3.1.0');
   const documented = Object.entries(doc.paths).flatMap(([path, ops]) => Object.keys(ops).map(method => `${method.toUpperCase()} ${path}`));
-  const table = apiRoutes(STUB_QUOTES).map(r => `${r.method} ${r.path}`);
+  const table = apiRoutes().map(r => `${r.method} ${r.path}`);
   assert.deepEqual(documented.sort(), [...table].sort());
   for (const name of ['PUT /v1/rates', 'PUT /v1/capacity', 'GET /v1/capacity', 'POST /v1/webhook_endpoints', 'GET /v1/webhook_endpoints', 'DELETE /v1/webhook_endpoints/{id}', 'GET /v1/events',
     'GET /v1/account', 'GET /v1/gpu_types', 'GET /v1/leases', 'GET /v1/leases/{id}', 'POST /v1/leases/{id}/start', 'POST /v1/leases/{id}/stop', 'GET /v1/openapi.json']) {
@@ -391,9 +399,74 @@ test('the OpenAPI document parses, lists every route in the table, and every doc
   const refs = JSON.stringify(doc).match(/#\/components\/schemas\/\w+/g) || [];
   for (const ref of refs) assert.ok(doc.components.schemas[ref.split('/').pop()], `${ref} resolves`);
   for (const [path, ops] of Object.entries(doc.paths)) {
-    if (ops.post) assert.ok(ops.post.parameters.some(p => p.name === 'Idempotency-Key' && p.required), `${path} requires Idempotency-Key`);
+    if (ops.post) assert.ok(ops.post.parameters.some(p => p.name === 'Idempotency-Key' && p.required === (path !== '/v1/quotes')), `${path} Idempotency-Key`);
   }
+  for (const name of ['POST /v1/quotes', 'GET /v1/quotes/{id}']) assert.ok(documented.includes(name), name);
   assert.deepEqual(doc.paths['/v1/leases/{id}/start'].post.parameters.map(p => p.name), ['id', 'Idempotency-Key']);
   assert.equal(doc.paths['/v1/rates'].put.requestBody.content['application/json'].schema.$ref, '#/components/schemas/RateInput');
   assert.deepEqual(doc.components.schemas.Error.properties.error.required, ['code', 'message', 'param']);
+});
+
+/* ---------- quotes ---------- */
+test('POST /v1/quotes prices a cap on the key’s supplier, returns the breakdown, emits quote.created, and reads back only for that supplier', async t => {
+  const s = await setup(t);
+  const made = await s.alpha('POST', '/v1/quotes', CAP);
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const q = made.data;
+  assert.deepEqual([q.object, q.kind, q.supplier_id, q.gpu_model, q.gpus, q.cap_rate_micro, q.posted_rate_micro], ['quote', 'cap', 'nc_alpha', 'H100', 64, 3_500_000, 3_190_000]);
+  assert.equal(q.model_id, 'capstrip-ou-jump-v1');
+  assert.match(q.params_version, /^model:H100\/US East@default;supplier:nc_alpha\[/);
+  assert.equal(q.fee.total_micro, 2_802_245_965, 'golden case A');
+  assert.deepEqual([q.fee.platform_fee_micro, q.fee.supplier_fee_micro], [420_336_895, 2_381_909_070]);
+  assert.equal(q.fee.price_cap_micro + q.fee.capacity_reservation_micro, q.fee.total_micro);
+  assert.equal(q.quantity_gpu_hours, 10_752);
+  assert.ok(q.warnings.some(w => w.code === 'PLACEHOLDER_PARAMS' && w.message));
+  assert.equal(q.expires_at, new Date(START + 900 * 1000).toISOString());
+  assert.deepEqual(Object.keys(q.breakdown).filter(k => ['option_leg', 'reservation_leg', 'gross', 'intrinsic'].includes(k)).sort(), ['gross', 'intrinsic', 'option_leg', 'reservation_leg']);
+  assert.deepEqual((await s.alpha('GET', `/v1/quotes/${q.id}`)).data, q);
+  assertError(await s.beta('GET', `/v1/quotes/${q.id}`), 404, 'RESOURCE_MISSING', 'id');
+  assertError(await s.alpha('GET', '/v1/quotes/q_nope'), 404, 'RESOURCE_MISSING');
+  const events = (await s.alpha('GET', '/v1/events')).data.data;
+  assert.deepEqual(events.map(e => [e.type, e.data.quote_id, e.data.fee_total_micro]), [['quote.created', q.id, 2_802_245_965]]);
+  const fixed = await s.alpha('POST', '/v1/quotes', { kind: 'fixed', gpu_model: 'H100', region: 'US East', gpus: 64, ...WINDOW });
+  assert.equal(fixed.status, 201);
+  assert.deepEqual([fixed.data.fixed_rate_micro, fixed.data.deposit_micro, fixed.data.fee], [3_290_000, 3_537_408_000, null]);
+});
+
+test('quote guardrails answer 422 with the spec codes, and bad fields name themselves', async t => {
+  const s = await setup(t);
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, window_end: '2026-12-20T00:00:00Z' }), 422, 'WINDOW_INVALID');
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, claim_by: '2026-11-07T20:00:00Z' }), 422, 'CLAIM_BY_INVALID');
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, cap_rate_micro: 20_000_000 }), 422, 'CAP_OUT_OF_RANGE');
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, kind: 'floor_indicative' }), 400, 'INVALID_REQUEST', 'kind');
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, gpus: 0 }), 400, 'INVALID_REQUEST', 'gpus');
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, window_start: 'soon' }), 400, 'INVALID_REQUEST', 'window_start');
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, supplier_id: 'nc_helix' }), 400, 'INVALID_REQUEST', 'supplier_id');
+  assertError(await s.northwind('POST', '/v1/quotes', { kind: 'fixed', gpu_model: 'H100', region: 'US East', gpus: 8, ...WINDOW, cap_rate_micro: 1 }), 400, 'INVALID_REQUEST', 'cap_rate_micro');
+  assertError(await s.helix('POST', '/v1/quotes', CAP), 422, 'RATE_STALE', null);
+  s.f.advance(25 * 60 * MINUTE);
+  assertError(await s.northwind('POST', '/v1/quotes', { ...CAP, window_start: '2026-11-10T00:00:00Z', window_end: '2026-11-17T00:00:00Z', claim_by: undefined }), 422, 'RATE_STALE');
+});
+
+/* ---------- public prices cannot be moved by a sample login ---------- */
+test('public quotes price on the public supplier, which has no login, and a sample supplier can publish only within half and double its sample rate', async t => {
+  const s = await setup(t);
+  assert.equal(PUBLIC_SUPPLIER_ID, 'nc_reference');
+  assert.equal(get(s.db, 'SELECT COUNT(*) AS n FROM accounts WHERE neocloud_id = ?', PUBLIC_SUPPLIER_ID).n, 0, 'nobody can sign in as the public supplier');
+  assert.ok(get(s.db, 'SELECT 1 AS x FROM neoclouds WHERE id = ?', PUBLIC_SUPPLIER_ID), 'it is a seeded neocloud');
+  s.f.advance(MINUTE);
+  assert.equal((await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 6_380_000 })).status, 200, 'double is allowed');
+  const query = '/api/quote?type=call&gpu=H100&region=US%20East&count=8&start=2026-11-07T21:00:00Z&end=2026-11-14T21:00:00Z&strike=3.5';
+  const publicQuote = (await s.f.anonymous.get(query)).data;
+  assert.deepEqual([publicQuote.supplierId, publicQuote.rateMicro], ['nc_reference', 3_190_000], 'the sample login moved nothing the public sees');
+  s.f.advance(MINUTE);
+  assertError(await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 6_380_001 }), 422, 'RATE_OUT_OF_RANGE', 'rate_micro');
+  assertError(await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 1_594_999 }), 422, 'RATE_OUT_OF_RANGE', 'rate_micro');
+  const bounded = await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 1 });
+  assert.match(bounded.data.error.message, /between \$1\.595 and \$6\.38, half and double its sample rate of \$3\.19/);
+  assertError(await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'Mars', rate_micro: 3_190_000 }), 422, 'RATE_OUT_OF_RANGE', 'gpu_model');
+  assert.equal((await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 1_595_000 })).status, 200, 'half is allowed');
+  // a supplier that is not seeded sample data is not bounded
+  createAccount(s.db, { email: 'ops@new-cloud.example', passwordHash: 'not-a-real-hash', company: 'New Cloud', role: 'provider', capacity: [['H100', 'US East', 64]], at: s.at });
+  assert.equal((await s.api(s.keyFor('ops@new-cloud.example'))('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 20_000_000 })).status, 200);
 });
