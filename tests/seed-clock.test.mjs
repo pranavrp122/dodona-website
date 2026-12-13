@@ -51,12 +51,9 @@ for (const start of ['2026-12-12T23:30:00Z', '2026-12-31T23:59:00Z', '2027-01-31
 
 test('a sample contract that cannot be built is logged and left out, and the public reads, sign-in and the rest still work', async t => {
   const { openDatabase } = await import('../lib/db.mjs');
-  const { setCapacity } = await import('../lib/provider-api/capacity.mjs');
   const db = openDatabase(':memory:');
-  const start = Date.parse('2026-12-12T23:30:00Z');
-  // both suppliers of H100 in US East have room for only 8 a day, so the 16-GPU sample contracts cannot book
-  const days = Array.from({ length: 60 }, (_, i) => ({ day: new Date(start + (i - 20) * DAY).toISOString().slice(0, 10), reservable: 8 }));
-  for (const supplier of ['nc_northwind', 'nc_reference']) setCapacity(db, supplier, { gpuModel: 'H100', region: 'US East', days }, new Date(start).toISOString());
+  // every 16-GPU contract fails to write, so those sample contracts cannot be built
+  db.exec("CREATE TRIGGER refuse_sixteen BEFORE INSERT ON contracts WHEN NEW.gpus = 16 BEGIN SELECT RAISE(ABORT, 'refused for this test'); END");
   const f = await platformFixture({ db, start: '2026-12-12T23:30:00Z' });
   t.after(() => f.cleanup());
   assert.equal((await f.anonymous.get('/api/offers')).status, 200);

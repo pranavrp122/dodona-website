@@ -1,17 +1,34 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const outputRoot = join(repoRoot, '.vercel', 'output');
-const functionRoot = join(outputRoot, 'functions', 'index.func');
+// the bundle is built into a fresh temp directory, so a synced repo folder (OneDrive) never races the copy or the clean
+let buildRoot;
+let outputRoot;
+let functionRoot;
+
+before(async () => {
+  buildRoot = await mkdtemp(join(tmpdir(), 'dodona-vercel-'));
+  outputRoot = join(buildRoot, 'output');
+  functionRoot = join(outputRoot, 'functions', 'index.func');
+  execFileSync(process.execPath, ['scripts/build-vercel.mjs', '--out', outputRoot], { cwd: repoRoot, stdio: 'inherit' });
+});
+
+after(async () => {
+  if (buildRoot) await rm(buildRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+test('the build refuses an output directory outside the system temp folder', () => {
+  assert.throws(() => execFileSync(process.execPath, ['scripts/build-vercel.mjs', '--out', join(repoRoot, 'lib')], { cwd: repoRoot, stdio: 'pipe' }), /Refusing to clean/);
+});
 
 test('Vercel bundle serves the app and excludes local state', async () => {
-  execFileSync(process.execPath, ['scripts/build-vercel.mjs'], { cwd: repoRoot, stdio: 'inherit' });
   const config = JSON.parse(await readFile(join(outputRoot, 'config.json'), 'utf8'));
   const functionConfig = JSON.parse(await readFile(join(functionRoot, '.vc-config.json'), 'utf8'));
   assert.deepEqual(config, { version: 3, routes: [{ src: '/(.*)', dest: '/index' }] });

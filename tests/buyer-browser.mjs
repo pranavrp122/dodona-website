@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createApp } from '../server.mjs';
 import { listen, close } from './fixture.mjs';
+import { openDatabase, get } from '../lib/db.mjs';
+import { grantMandate } from '../lib/provider-api/mandates.mjs';
 
 const SHOTS = process.env.SHOTS_DIR || join(process.env.TEMP || '.', 'platform-shots', 'buyer');
 const CARD_OK = '4242424242424242';
@@ -15,7 +17,8 @@ const CARD_DECLINED = '4000000000000002';
 const executablePath = process.env.BROWSER_EXECUTABLE || undefined;
 
 await mkdir(SHOTS, { recursive: true });
-const app = createApp({ store: null, platform: true, db: ':memory:', logger: { error() {}, log() {} } });
+const db = openDatabase(':memory:');
+const app = createApp({ store: null, platform: true, db, logger: { error() {}, log() {} } });
 const origin = await listen(app);
 const browser = await chromium.launch({ executablePath, headless: true });
 let checks = 0;
@@ -217,6 +220,44 @@ async function disputeFlow(page) {
   check(true, 'an hour is disputed with its reason');
 }
 
+// Consents the buyer gave suppliers show on its orders page; one is revoked after a confirm, and Keep it leaves it alone.
+async function mandateFlow(page) {
+  const buyer = get(db, "SELECT holder_id AS id, id AS contract FROM contracts WHERE status = 'booked' ORDER BY created_at LIMIT 1");
+  const ref = get(db, 'SELECT ref FROM orders WHERE contract_id = ?', buyer.contract).ref;
+  grantMandate(db, { buyerId: buyer.id, supplierId: 'nc_northwind', scope: 'contract', contractId: buyer.contract });
+  const all = grantMandate(db, { buyerId: buyer.id, supplierId: 'nc_helix', scope: 'all' });
+  await page.goto(origin + '/orders');
+  await ready(page);
+  await page.waitForSelector('#or-md-box:not([hidden])');
+  const items = page.locator('#or-mandates li');
+  check(await items.count() === 2 && await page.locator('#or-md-count').innerText() === '2', 'both consents the buyer gave are listed');
+  check((await page.locator('#or-mandates').innerText()).includes(`Order ${ref}`) && (await page.locator('#or-mandates').innerText()).includes('All your contracts with this supplier'), 'each consent says what it covers');
+  const helix = items.filter({ hasText: 'All your contracts' });
+  await helix.locator('[data-act="revoke"]').click();
+  check(await page.locator('[data-act="revoke-confirm"]').isVisible(), 'Revoke asks to confirm first');
+  await page.locator('[data-act="revoke-cancel"]').click();
+  check(await items.count() === 2 && !get(db, 'SELECT revoked_at FROM supplier_mandates WHERE id = ?', all.id).revoked_at, 'Keep it leaves the consent in place');
+  await helix.locator('[data-act="revoke"]').click();
+  await shot(page, '06c-orders-consent-confirm-1440-light');
+  await page.locator('[data-act="revoke-confirm"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('#or-mandates li').length === 1, null, { timeout: 8000 });
+  check(Boolean(get(db, 'SELECT revoked_at FROM supplier_mandates WHERE id = ?', all.id).revoked_at), 'the confirmed consent is revoked on the server');
+  check((await page.locator('#or-mandates').innerText()).includes(`Order ${ref}`), 'the other consent stays listed');
+}
+
+// Sign-in sends a signed-in buyer back to the booking page that sent it, and ignores an off-site or protocol-relative next.
+async function returnFlow(page) {
+  const go = async next => {
+    await page.goto(`${origin}/sign-in?next=${encodeURIComponent(next)}`);
+    await ready(page);
+    await page.waitForSelector('#si-signed:not([hidden])');
+    return page.locator('#si-signed-go').getAttribute('href');
+  };
+  check(await go('/book?quote=q_test1') === '/book?quote=q_test1', 'sign-in returns to the booking page for that quote');
+  check(await go('https://evil.example/book?quote=q_test1') === '/dashboard', 'an off-site next goes to the normal home');
+  check(await go('//evil.example/book?quote=q_test1') === '/dashboard', 'a protocol-relative next goes to the normal home');
+}
+
 // The seeded booked cap goes to the lender by direct transfer; the lender accepts and pays by card from its orders page.
 async function transferFlow(page) {
   await page.goto(origin + '/orders');
@@ -309,6 +350,8 @@ try {
   await fixedCheckout(page);
   // the seeded orders first, before the new order's window moves the clock past them
   await disputeFlow(page);
+  await mandateFlow(page);
+  await returnFlow(page);
   await transferFlow(page);
   const ref = await checkout(page, href);
   await orderFlow(page, ref);

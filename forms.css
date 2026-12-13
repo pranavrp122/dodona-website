@@ -63,6 +63,10 @@
 .book-quote dd{margin:0;font-size:15px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .book-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
 .form-error{margin-top:16px;font-size:14px;font-weight:600;color:#9b1c1c}
+.book-consent{margin:22px 0 0;padding:16px 0 0;border:0;border-top:1px solid var(--border);display:grid;gap:10px}
+.book-consent legend{font-weight:600;font-size:15px;padding:0}
+.book-consent label{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.45}
+.book-consent input{margin-top:3px;width:18px;height:18px;flex:none}
 
 @media (max-width:900px){
   .form-page{grid-template-columns:1fr;gap:40px;padding-block:40px 64px}

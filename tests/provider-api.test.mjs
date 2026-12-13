@@ -111,7 +111,8 @@ test('PUT /v1/rates appends the posted rate to the feed for the key’s supplier
   assert.equal(rateAt(s.db, { supplierId: 'nc_helix', gpuModel: 'H100', region: 'US East' }, now), null, 'nothing reached another supplier');
   assertError(await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 3_300_000 }), 409, 'RATE_BACKDATED', 'effective_at');
   const later = new Date(START + 2 * 60 * MINUTE).toISOString();
-  const fixed = await s.helix('PUT', '/v1/rates', { gpu_model: 'H100', region: 'Europe', rate_micro: 3_190_000, indicative: true, effective_at: later });
+  // a supplier of its own may date a rate ahead; a shared sample supplier may not (tests/supplier-consent.test.mjs)
+  const fixed = await s.alpha('PUT', '/v1/rates', { gpu_model: 'H100', region: 'Europe', rate_micro: 3_190_000, indicative: true, effective_at: later });
   assert.deepEqual([fixed.status, fixed.data.indicative, fixed.data.effective_at], [200, true, later]);
   assertError(await s.northwind('PUT', '/v1/rates', { gpu_model: 'H100', region: 'US East', rate_micro: 3.19 }), 400, 'INVALID_REQUEST', 'rate_micro');
   assertError(await s.northwind('PUT', '/v1/rates', { gpu_model: '', region: 'US East', rate_micro: 1 }), 400, 'INVALID_REQUEST', 'gpu_model');
@@ -196,35 +197,35 @@ test('webhook endpoints are created with a secret shown once, listed, deleted, c
   const s = await setup(t, { webhookOptions: { allowPrivateHosts: true } });
   const receiver = await startReceiver();
   t.after(() => receiver.close());
-  const made = await s.northwind('POST', '/v1/webhook_endpoints', { url: receiver.url });
+  const made = await s.alpha('POST', '/v1/webhook_endpoints', { url: receiver.url });
   assert.equal(made.status, 201);
   assert.match(made.data.secret, /^whsec_[0-9a-f]{64}$/);
   assert.deepEqual([made.data.object, made.data.url, made.data.enabled], ['webhook_endpoint', receiver.url, true]);
-  const listed = (await s.northwind('GET', '/v1/webhook_endpoints')).data;
+  const listed = (await s.alpha('GET', '/v1/webhook_endpoints')).data;
   assert.deepEqual(listed.data.map(e => e.id), [made.data.id]);
   assert.ok(!JSON.stringify(listed).includes(made.data.secret), 'the secret is never listed');
-  assert.deepEqual((await s.helix('GET', '/v1/webhook_endpoints')).data.data, []);
-  assertError(await s.helix('DELETE', `/v1/webhook_endpoints/${made.data.id}`), 404, 'RESOURCE_MISSING', 'id');
-  assertError(await s.northwind('POST', '/v1/webhook_endpoints', { url: receiver.url, events: ['all'] }), 400, 'INVALID_REQUEST', 'events');
-  for (let i = 2; i <= 5; i++) assert.equal((await s.northwind('POST', '/v1/webhook_endpoints', { url: `${receiver.url}/${i}` })).status, 201);
-  assertError(await s.northwind('POST', '/v1/webhook_endpoints', { url: receiver.url }), 409, 'TOO_MANY_ENDPOINTS');
-  const deleted = await s.northwind('DELETE', `/v1/webhook_endpoints/${made.data.id}`);
+  assert.deepEqual((await s.beta('GET', '/v1/webhook_endpoints')).data.data, []);
+  assertError(await s.beta('DELETE', `/v1/webhook_endpoints/${made.data.id}`), 404, 'RESOURCE_MISSING', 'id');
+  assertError(await s.alpha('POST', '/v1/webhook_endpoints', { url: receiver.url, events: ['all'] }), 400, 'INVALID_REQUEST', 'events');
+  for (let i = 2; i <= 5; i++) assert.equal((await s.alpha('POST', '/v1/webhook_endpoints', { url: `${receiver.url}/${i}` })).status, 201);
+  assertError(await s.alpha('POST', '/v1/webhook_endpoints', { url: receiver.url }), 409, 'TOO_MANY_ENDPOINTS');
+  const deleted = await s.alpha('DELETE', `/v1/webhook_endpoints/${made.data.id}`);
   assert.deepEqual(deleted.data, { object: 'webhook_endpoint', id: made.data.id, deleted: true });
-  assert.equal((await s.northwind('GET', '/v1/webhook_endpoints')).data.data.length, 4);
+  assert.equal((await s.alpha('GET', '/v1/webhook_endpoints')).data.data.length, 4);
 });
 
 test('the forgery guard refuses loopback, private, link-local and metadata hosts, credentials, other schemes, and http in production', async t => {
   const s = await setup(t);
   for (const url of ['http://127.0.0.1/hook', 'http://localhost/hook', 'http://10.0.0.5/hook', 'http://192.168.1.10/hook', 'http://172.20.0.1/hook', 'http://169.254.169.254/latest/meta-data',
     'http://[::1]/hook', 'http://[fd00::1]/hook', 'http://[::ffff:127.0.0.1]/hook', 'http://0.0.0.0/hook', 'http://100.64.0.1/hook']) {
-    assertError(await s.northwind('POST', '/v1/webhook_endpoints', { url }), 400, 'INVALID_REQUEST', 'url');
+    assertError(await s.alpha('POST', '/v1/webhook_endpoints', { url }), 400, 'INVALID_REQUEST', 'url');
   }
   for (const url of ['ftp://example.com/x', 'https://user:pass@example.com/x', 'not a url', `https://example.com/${'x'.repeat(2100)}`]) {
-    assertError(await s.northwind('POST', '/v1/webhook_endpoints', { url }), 400, 'INVALID_REQUEST', 'url');
+    assertError(await s.alpha('POST', '/v1/webhook_endpoints', { url }), 400, 'INVALID_REQUEST', 'url');
   }
   assert.equal(all(s.db, 'SELECT id FROM webhook_endpoints').length, 0);
   const prod = await setup(t, { production: true, origin: 'https://dodona.test', tokenSecret: 'p'.repeat(40), webhookOptions: { allowPrivateHosts: true } });
-  assertError(await prod.northwind('POST', '/v1/webhook_endpoints', { url: 'http://127.0.0.1:9/hook' }), 400, 'INVALID_REQUEST', 'url');
+  assertError(await prod.alpha('POST', '/v1/webhook_endpoints', { url: 'http://127.0.0.1:9/hook' }), 400, 'INVALID_REQUEST', 'url');
   for (const address of ['127.0.0.1', '10.1.2.3', '169.254.169.254', '::1', 'fe80::1', 'fc00::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '224.0.0.1', 'nonsense']) assert.equal(isBlockedAddress(address), true, address);
   for (const address of ['93.184.216.34', '8.8.8.8', '2606:4700:4700::1111', '::ffff:8.8.8.8']) assert.equal(isBlockedAddress(address), false, address);
 });
@@ -250,9 +251,9 @@ test('a delivery is signed, verified by a sample receiver, keeps its event id ac
   const s = await setup(t, { webhookOptions: { allowPrivateHosts: true } });
   const receiver = await startReceiver({ statuses: [500] });
   t.after(() => receiver.close());
-  const made = (await s.northwind('POST', '/v1/webhook_endpoints', { url: receiver.url })).data;
+  const made = (await s.alpha('POST', '/v1/webhook_endpoints', { url: receiver.url })).data;
   receiver.setSecret(made.secret);
-  const event = emit(s.db, { type: 'test.ping', supplierId: 'nc_northwind', data: { hello: 'world' } }, new Date(START).toISOString());
+  const event = emit(s.db, { type: 'test.ping', supplierId: 'nc_alpha', data: { hello: 'world' } }, new Date(START).toISOString());
   assert.equal(await deliverDue(s.db, { nowMs: START, allowPrivateHosts: true }), 1);
   let row = get(s.db, 'SELECT * FROM webhook_deliveries WHERE event_id = ?', event.id);
   assert.deepEqual([row.attempts, row.last_status, row.delivered_at, row.next_attempt_at], [1, 500, null, new Date(START + MINUTE).toISOString()]);
@@ -276,9 +277,9 @@ test('a sample receiver on the wall clock verifies a live delivery', async t => 
   const s = await setup(t, { now: Date.now, webhookOptions: { allowPrivateHosts: true } });
   const receiver = await startReceiver();
   t.after(() => receiver.close());
-  const made = (await s.northwind('POST', '/v1/webhook_endpoints', { url: receiver.url })).data;
+  const made = (await s.alpha('POST', '/v1/webhook_endpoints', { url: receiver.url })).data;
   receiver.setSecret(made.secret);
-  emit(s.db, { type: 'test.ping', supplierId: 'nc_northwind', data: {} }, new Date().toISOString());
+  emit(s.db, { type: 'test.ping', supplierId: 'nc_alpha', data: {} }, new Date().toISOString());
   await deliverDue(s.db, { nowMs: Date.now(), allowPrivateHosts: true });
   assert.ok(await receiver.waitFor(1));
   assert.equal(receiver.received[0].verified, true);
@@ -288,12 +289,12 @@ test('without a timer, a supplier’s own API call delivers its pending events',
   const s = await setup(t, { webhookOptions: { allowPrivateHosts: true } });
   const receiver = await startReceiver();
   t.after(() => receiver.close());
-  const made = (await s.northwind('POST', '/v1/webhook_endpoints', { url: receiver.url })).data;
-  emit(s.db, { type: 'test.ping', supplierId: 'nc_northwind', data: {} }, new Date(START).toISOString());
-  await s.helix('GET', '/v1/events');
+  const made = (await s.alpha('POST', '/v1/webhook_endpoints', { url: receiver.url })).data;
+  emit(s.db, { type: 'test.ping', supplierId: 'nc_alpha', data: {} }, new Date(START).toISOString());
+  await s.beta('GET', '/v1/events');
   await new Promise(r => setTimeout(r, 100));
   assert.equal(receiver.received.length, 0, 'another supplier’s call does not deliver Northwind’s events');
-  await s.northwind('GET', '/v1/events');
+  await s.alpha('GET', '/v1/events');
   assert.ok(await receiver.waitFor(1), 'delivered after the call');
   assert.ok(verifySignature(receiver.received[0].headers['dodona-signature'], receiver.received[0].body, made.secret, { nowMs: START }));
 });
@@ -330,9 +331,9 @@ test('deliveries never follow redirects, give up on a silent endpoint, and re-ch
   const redirecting = await startReceiver({ redirectTo: target.url });
   const silent = await startReceiver({ hang: true });
   t.after(async () => { await target.close(); await redirecting.close(); await silent.close(); });
-  await s.northwind('POST', '/v1/webhook_endpoints', { url: redirecting.url });
-  await s.northwind('POST', '/v1/webhook_endpoints', { url: silent.url });
-  const event = emit(s.db, { type: 'test.ping', supplierId: 'nc_northwind', data: {} }, new Date(START).toISOString());
+  await s.alpha('POST', '/v1/webhook_endpoints', { url: redirecting.url });
+  await s.alpha('POST', '/v1/webhook_endpoints', { url: silent.url });
+  const event = emit(s.db, { type: 'test.ping', supplierId: 'nc_alpha', data: {} }, new Date(START).toISOString());
   await deliverDue(s.db, { nowMs: START, allowPrivateHosts: true, timeoutMs: 300 });
   const rows = all(s.db, 'SELECT d.*, e.url FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id = d.endpoint_id WHERE event_id = ?', event.id);
   const byUrl = Object.fromEntries(rows.map(r => [r.url, r]));
@@ -399,9 +400,9 @@ test('the OpenAPI document parses, lists every route in the table, and every doc
   const refs = JSON.stringify(doc).match(/#\/components\/schemas\/\w+/g) || [];
   for (const ref of refs) assert.ok(doc.components.schemas[ref.split('/').pop()], `${ref} resolves`);
   for (const [path, ops] of Object.entries(doc.paths)) {
-    if (ops.post) assert.ok(ops.post.parameters.some(p => p.name === 'Idempotency-Key' && p.required === (path !== '/v1/quotes')), `${path} Idempotency-Key`);
+    if (ops.post) assert.ok(ops.post.parameters.some(p => p.name === 'Idempotency-Key' && p.required === !['/v1/quotes', '/v1/quotes/presets'].includes(path)), `${path} Idempotency-Key`);
   }
-  for (const name of ['POST /v1/quotes', 'GET /v1/quotes/{id}']) assert.ok(documented.includes(name), name);
+  for (const name of ['POST /v1/quotes', 'POST /v1/quotes/presets', 'GET /v1/quotes/{id}']) assert.ok(documented.includes(name), name);
   assert.deepEqual(doc.paths['/v1/leases/{id}/start'].post.parameters.map(p => p.name), ['id', 'Idempotency-Key']);
   assert.equal(doc.paths['/v1/rates'].put.requestBody.content['application/json'].schema.$ref, '#/components/schemas/RateInput');
   assert.deepEqual(doc.components.schemas.Error.properties.error.required, ['code', 'message', 'param']);

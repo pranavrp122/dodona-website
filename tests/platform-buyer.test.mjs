@@ -7,7 +7,7 @@ import { listen, close, platformFixture } from './fixture.mjs';
 import { historyRange, rangeCaption, payoffAt, payoffBreakEven, payoffChart, RANGES } from '../dashboard-view.js';
 
 const PAGES = ['/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/compute'];
-const ASSETS = ['/platform.css', '/platform-shell.js', '/sign-in.js', '/offers.js', '/platform-checkout.js', '/orders.js', '/order.js', '/compute.js', '/compute-keys.js','/dashboard-platform.js', '/dashboard-charts.js'];
+const ASSETS = ['/platform.css', '/platform-shell.js', '/sign-in.js', '/return-path.js', '/offers.js', '/platform-checkout.js', '/orders.js', '/order.js', '/compute.js', '/compute-keys.js','/dashboard-platform.js', '/dashboard-charts.js'];
 const OWN_FILES = ['sign-in.html', 'offers.html', 'checkout.html', 'orders.html', 'order.html', 'compute.html', 'dashboard.html', 'platform.css', ...ASSETS.map(path => path.slice(1)), 'dashboard.js', 'lib/platform-pages.mjs'];
 const BANNED = /buyback|book-out|cash settlement|sell back|\brating\b|offshore/i;
 

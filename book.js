@@ -17,6 +17,7 @@ function fail(message) {
 function fill(view) {
   const q = view.quote;
   $('bk-supplier').textContent = view.supplier.name;
+  for (const node of document.querySelectorAll('.bk-supplier-name')) node.textContent = view.supplier.name;
   $('bk-gpus').textContent = `${q.gpus} ${q.gpu_model} in ${q.region}`;
   $('bk-window').textContent = `${when(q.window_start)} to ${when(q.window_end)}`;
   $('bk-claim').textContent = q.claim_by ? when(q.claim_by) : 'Not needed';
@@ -40,6 +41,7 @@ function fill(view) {
 function booked(contract) {
   $('bk-status').textContent = '';
   show('bk-book', false);
+  show('bk-consent', false);
   show('bk-error', false);
   const claim = contract.claim_by ? ` Claim the GPUs by ${when(contract.claim_by)}.` : '';
   $('bk-done-text').textContent = `Contract ${contract.id} is booked for ${contract.delivery_spec.gpus} ${contract.delivery_spec.gpu_model}.${claim}`;
@@ -56,7 +58,10 @@ async function book(id) {
   $('bk-status').textContent = 'Booking…';
   show('bk-error', false);
   try {
-    const response = await fetch(`/api/offers/quote/${encodeURIComponent(id)}/book`, { method: 'POST', credentials: 'same-origin' });
+    const mandate = !$('bk-mandate').checked ? 'none' : $('bk-mandate-all').checked ? 'all' : 'contract';
+    const response = await fetch(`/api/offers/quote/${encodeURIComponent(id)}/book`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mandate }),
+    });
     const data = await readJson(response);
     if (!response.ok) {
       button.disabled = false;
@@ -85,12 +90,19 @@ async function start() {
   if (view.booked) return fail('This quote has already been booked. Ask the supplier for a new one.');
   if (view.expired) return fail('This quote has expired. Go back to the supplier’s page and lock the rate again for a fresh price.');
   if (!view.signedIn) {
-    $('bk-status').textContent = 'Sign in with a buying account to book, then come back to this page.';
+    $('bk-status').textContent = 'Sign in with a buying account to book. You come back to this page after.';
+    $('bk-signin').href = `/sign-in?next=${encodeURIComponent(`/book?quote=${id}`)}`;
     return show('bk-signin');
   }
   if (!view.canBook) return fail('This account cannot book. Sign in with a buyer account.');
   $('bk-status').textContent = 'Ready to book.';
   show('bk-book');
+  show('bk-consent');
+  // the wider consent can only be given together with the narrower one
+  $('bk-mandate').addEventListener('change', () => {
+    $('bk-mandate-all').disabled = !$('bk-mandate').checked;
+    if (!$('bk-mandate').checked) $('bk-mandate-all').checked = false;
+  });
   $('bk-book').addEventListener('click', () => book(id));
 }
 

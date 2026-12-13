@@ -437,7 +437,7 @@ test('an older database loses the flat fee column once, keeps its rows and amoun
   applySchema(db, '2026-10-24T00:00:00.000Z');
   assert.ok(!columns().includes('booking_fee'), 'the column is dropped');
   assert.equal(db.prepare('SELECT version FROM schema_version').get().version, SCHEMA_VERSION);
-  assert.equal(SCHEMA_VERSION, 11);
+  assert.equal(SCHEMA_VERSION, 12);
   assert.equal(db.prepare("SELECT pay_now FROM orders WHERE ref = 'DOD-OLD'").get().pay_now, 136.4, 'recorded amounts stay as they were');
   assert.equal(db.prepare("SELECT amount FROM payments WHERE id = 'pay_old'").get().amount, 136.4);
   applySchema(db, '2026-10-25T00:00:00.000Z');

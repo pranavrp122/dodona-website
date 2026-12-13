@@ -104,7 +104,6 @@ test('the provider quickstart runs end to end in test mode', async t => {
     DODONA_API_KEY: createApiKey(db, provider, { name: 'Server' }, at).secret,
     DODONA_PUBLISHABLE_KEY: createApiKey(db, provider, { name: 'Widget', kind: 'publishable' }, at).secret,
     WEBHOOK_URL: `http://127.0.0.1:${receiver.address().port}/hooks`,
-    BUYER_ACCOUNT_ID: get(db, 'SELECT id FROM accounts WHERE email = ?', 'demo@dodona.markets').id,
   };
   const guide = await readFile(new URL('../docs/provider-quickstart.md', import.meta.url), 'utf8');
   const blocks = [...guide.matchAll(/```sh\r?\n([\s\S]*?)```/g)].map(m => m[1].trim());
@@ -118,6 +117,11 @@ test('the provider quickstart runs end to end in test mode', async t => {
     }
     const request = curlRequest(shellWords(block, env));
     const url = new URL(request.url);
+    // an hour is reported once it has ended
+    if (url.pathname === '/v1/usage') {
+      f.advance(60 * 60 * 1000);
+      clock += 60 * 60 * 1000;
+    }
     if (url.pathname.endsWith('/delivery')) {
       f.advance(Date.parse(WINDOW_START) - clock);
       clock = Date.parse(WINDOW_START);
@@ -126,11 +130,17 @@ test('the provider quickstart runs end to end in test mode', async t => {
     const data = await response.json();
     assert.ok(response.ok, `${request.method} ${url.pathname} answered ${response.status} ${JSON.stringify(data)}`);
     ran.push({ path: url.pathname, data });
-    if (url.pathname === '/v1/quotes') env.QUOTE_ID = data.id;
-    if (url.pathname === '/v1/contracts') env.CONTRACT_ID = data.id;
+    if (url.pathname === '/v1/quotes/presets') {
+      env.QUOTE_ID = data.data[0].quote.id;
+      // the buyer books on the hosted page and ticks the first box, so the supplier may claim for them
+      const buyer = await f.as('demo@dodona.markets');
+      const booked = await buyer.post(`/api/offers/quote/${env.QUOTE_ID}/book`, { mandate: 'contract' });
+      assert.equal(booked.status, 201, JSON.stringify(booked.data));
+    }
+    if (url.pathname === '/v1/contracts') env.CONTRACT_ID = data.data[0].id;
   }
   assert.deepEqual(ran.map(r => r.path.replace(/ct_[0-9a-f]+/, '{id}')), [
-    '/v1/rates', '/v1/capacity', '/v1/webhook_endpoints', '/v1/quotes', '/v1/contracts', '/v1/contracts/{id}/claim', '/v1/contracts/{id}/delivery', '/v1/usage', '/v1/exposure',
+    '/v1/rates', '/v1/capacity', '/v1/webhook_endpoints', '/v1/quotes/presets', '/v1/contracts', '/v1/contracts/{id}/claim', '/v1/contracts/{id}/delivery', '/v1/usage', '/v1/exposure',
   ]);
   assert.equal(ran.find(r => r.path === '/v1/usage').data.data[0].available_gpu_hours, 64);
   assert.equal(ran.at(-1).data.data[0].claimed_gpus, 64);

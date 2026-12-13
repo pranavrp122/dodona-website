@@ -45,7 +45,8 @@ test('a stored cap quote carries its full input and output, model id, params ver
   assert.equal(JSON.parse(row.input_json).params_version, row.params_version);
   assert.deepEqual(getQuote(db, q.id), q);
   assert.throws(() => db.prepare('UPDATE quotes SET fee_total_micro = 0').run(), /cannot be changed/);
-  assert.throws(() => db.prepare('DELETE FROM quotes').run(), /cannot be changed/);
+  // schema version 12: a quote no contract, order or offer was made from may be purged; a booked one may not (tests/supplier-consent.test.mjs)
+  assert.doesNotThrow(() => db.prepare('DELETE FROM quotes WHERE id = ?').run(q.id));
   db.close();
 });
 

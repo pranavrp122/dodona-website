@@ -45,10 +45,11 @@ test('every transition is idempotent, by repeat and by idempotency key', () => {
   once(w.db, () => acceptTransfer(w.db, offer.transfer.id, {}, { at: BOOK_AT }));
   once(w.db, () => claimContract(w.db, id, { gpus: 64 }, { at: CLAIM_AT }));
   once(w.db, () => startDelivery(w.db, id, { at: WINDOW.start }));
-  once(w.db, () => recordUsage(w.db, id, { hourStart: WINDOW.start, availableGpuHours: 64 }, { at: WINDOW.start }));
+  const hourEnd = iso(Date.parse(WINDOW.start) + HOUR);
+  once(w.db, () => recordUsage(w.db, id, { hourStart: WINDOW.start, availableGpuHours: 64 }, { at: hourEnd }));
   once(w.db, () => documentReplacement(w.db, id, { rateMicro: 4_100_000 }, { at: WINDOW.start, idempotencyKey: 'repl-1' }));
-  once(w.db, () => disputeUsage(w.db, id, { hourStart: WINDOW.start, reason: 'idle nodes' }, { at: WINDOW.start }));
-  once(w.db, () => resolveDispute(w.db, id, { hourStart: WINDOW.start, availableGpuHours: 64 }, { at: WINDOW.start, idempotencyKey: 'res-1' }));
+  once(w.db, () => disputeUsage(w.db, id, { hourStart: WINDOW.start, reason: 'idle nodes' }, { at: hourEnd }));
+  once(w.db, () => resolveDispute(w.db, id, { hourStart: WINDOW.start, availableGpuHours: 64 }, { at: hourEnd, idempotencyKey: 'res-1' }));
   once(w.db, () => reportDeliveryFailure(w.db, id, {}, { at: iso(Date.parse(WINDOW.start) + HOUR) }));
   once(w.db, () => settleContract(w.db, id, { at: SETTLE_AT }));
   rejects(() => claimContract(w.db, id, { gpus: 64 }, { at: CLAIM_AT, idempotencyKey: 'book-1' }), 409, 'IDEMPOTENCY_KEY_REUSED');
@@ -177,7 +178,7 @@ test('runDue sends the 72 and 24 hour reminders once, lapses, starts and settles
   for (let t = Date.parse(WINDOW.start); t < Date.parse(WINDOW.end); t += HOUR) recordUsage(w.db, claimed.id, { hourStart: iso(t), availableGpuHours: 64 }, { at: iso(t + HOUR) });
   assert.deepEqual(runDue(w.db, Date.parse(SETTLE_AT) - 1).settled, [], 'not before the dispute window closes');
   assert.deepEqual(runDue(w.db, SETTLE_AT).settled, [claimed.id]);
-  assert.deepEqual(runDue(w.db, SETTLE_AT), { reminded: [], lapsed: [], started: [], settled: [] });
+  assert.deepEqual(runDue(w.db, SETTLE_AT), { reminded: [], lapsed: [], started: [], settled: [], failed: [] });
   assert.equal(loadContract(w.db, claimed.id).status, 'settled');
   const reminders = all(w.db, "SELECT subject FROM emails WHERE account_id = ? AND subject LIKE 'Claim %'", w.buyer).map(r => r.subject);
   assert.deepEqual(sorted(reminders), sorted(both.flatMap(id => [`Claim ${id} within 72 hours`, `Claim ${id} within 24 hours`])));

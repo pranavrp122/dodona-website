@@ -42,9 +42,9 @@ try {
   await mkdir(new URL('../artifacts/', import.meta.url), { recursive: true });
   await page.goto(origin + '/#paper-order');
   await ready(page);
-  await page.waitForFunction(() => /cached|live/.test(document.getElementById('co-asof').textContent));
+  await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
-  check(/· (cached|live)\.$/.test(await page.locator('#co-asof').innerText()), 'prices from /api/prices are labelled with their source');
+  check((await page.locator('#co-q-source').innerText()).includes('on the supplier’s posted rate') && await page.locator('#co-asof').innerText() === noIndex, 'prices are labelled as the supplier’s posted rate, and no index history shows while its display is off');
 
   // Default quote: 8 GPUs for one week from the next Monday 09:00 in the viewer's zone.
   check(await page.locator('#co-tz').inputValue() === 'UTC', 'time zone defaults to the viewer zone');
@@ -79,7 +79,7 @@ try {
   check(cents(await money(page, 'co-q-total'), upfront + compute), 'all-in adds pay now and cost if used');
   check(await page.locator('#co-q-be-row').isVisible(), 'a cap shows its break-even line');
   check(await page.locator('[data-kind]').count() === 0, 'there is no fixed-price option');
-  check(await page.locator('#co-fee-tag').innerText() === 'model · v1' && /^(live|cached)$/.test(await page.locator('#co-price-tag').innerText()), 'fee and index price carry model and source tags');
+  check(await page.locator('#co-fee-tag').innerText() === 'model · v1' && await page.locator('#co-price-tag').isHidden(), 'the fee carries its model tag, and no index source tag shows without index history');
   check((await page.locator('#co-win-local').innerText()).includes('Mon') && (await page.locator('#co-win-utc').innerText()).startsWith('UTC '), 'window shows local time and UTC');
   check(await page.locator('.co-timeline li').count() === 4 && !(await page.locator('#co-t-claim').innerText()).includes('—'), 'key-dates timeline is filled in');
   check(await page.locator('#co-buy').isEnabled(), 'valid quote can be bought');
@@ -87,8 +87,8 @@ try {
   // GPU tabs, chart, and quantity.
   check(await page.locator('.co-tab').count() === 4, 'one tab per GPU a supplier posts a rate for');
   check((await page.locator('.co-tab[data-gpu="H100"] .co-tab-price').innerText()).startsWith('$' + posted('H100')), 'tabs show the supplier’s posted rate');
-  check(await page.locator('.co-tab svg path').evaluateAll(paths => paths.every(path => path.getAttribute('d').startsWith('M'))), 'every tab has a sparkline');
-  check(await page.locator('#co-svg path').count() >= 1 && await page.locator('#co-s-high').innerText() !== '', 'chart and tiles render');
+  check(await page.locator('.co-tab svg path').evaluateAll(paths => paths.every(path => !path.getAttribute('d'))), 'no tab draws a sparkline while the index display is off');
+  check(await page.locator('#co-svg path').count() === 0 && await page.locator('#co-s-high').innerText() === '—', 'the chart and its tiles stay empty while the index display is off');
   await page.locator('.co-tab[data-gpu="H200"]').click();
   check(await page.locator('#co-quote-title').innerText() === 'H200 · Price cap' && (await page.locator('#co-chart-title').innerText()).startsWith('H200'), 'tab switches the quote and chart');
   check(await page.locator('.co-tab[data-gpu="H200"]').getAttribute('aria-pressed') === 'true', 'selected tab is pressed');
@@ -109,7 +109,6 @@ try {
   await page.locator('[data-preset="7"]').click();
 
   // Cap price.
-  check((await page.locator('#co-svg').textContent()).includes('Cap $'), 'chart marks the cap');
   check(await page.locator('#co-strike [data-strike]').count() === 3 && await page.locator('[data-strike="1"]').getAttribute('aria-pressed') === 'true', 'strike chips show with today\'s price selected');
   await ready(page);
   const atm = Number(await page.locator('#co-strike-in').inputValue());
@@ -198,23 +197,27 @@ try {
   await page.setViewportSize({ width: 400, height: 844 });
   await page.locator('#paper-order').screenshot({ path: 'artifacts/checkout-mobile.png' });
 
-  // Index history: shown for context when /api/prices answers, never embedded and never used to price.
+  // Index history: shown for context only while its display is licensed and /api/prices answers, never used to price.
   const live = { ...prices, H100: [...prices.H100.slice(0, -1), [prices.H100.at(-1)[0], 3.21]] };
-  const sourced = async (handler, wait) => {
+  const sourced = async (handler, wait, licensed = true) => {
     const other = await context.newPage();
     watch(other);
+    await other.route('**/api/market', route => route.fulfill({ json: { indexLicensed: licensed } }));
     await other.route('**/api/prices', handler);
     await other.goto(origin + '/#paper-order');
     await ready(other);
     if (wait) await other.waitForTimeout(wait);
     else await other.waitForLoadState('networkidle');
-    const result = { asOf: await other.locator('#co-asof').innerText(), h100: await other.locator('.co-tab[data-gpu="H100"] .co-tab-price').innerText() };
+    const result = { asOf: await other.locator('#co-asof').innerText(), h100: await other.locator('.co-tab[data-gpu="H100"] .co-tab-price').innerText(), cap: (await other.locator('#co-svg').textContent()).includes('Cap $') };
     await other.close();
     return result;
   };
+  let asked = false;
+  const unlicensed = await sourced(route => { asked = true; return route.fulfill({ json: { asOf: '2026-10-17', live: true, data: live } }); }, 0, false);
+  check(!asked && unlicensed.asOf === noIndex, 'without a licence for the index display the page never asks for the index history');
   const liveResult = await sourced(route => route.fulfill({ json: { asOf: '2026-10-17', source: 'ornn', live: true, data: live } }));
   const rateTab = '$' + posted('H100');
-  check(liveResult.asOf.endsWith('· live.') && liveResult.h100.startsWith(rateTab), 'live index history shows, and the tab keeps the supplier’s rate');
+  check(liveResult.asOf.endsWith('· live.') && liveResult.h100.startsWith(rateTab) && liveResult.cap, 'live index history shows with the cap marked, and the tab keeps the supplier’s rate');
   const missing = await sourced(route => route.fulfill({ status: 404, json: { message: 'Not found.' } }));
   check(missing.asOf === noIndex && missing.h100.startsWith(rateTab), 'a missing index endpoint leaves the chart empty and quotes unchanged');
   const partial = await sourced(route => route.fulfill({ json: { asOf: '2026-10-17', live: true, data: { H100: live.H100, H200: [] } } }));

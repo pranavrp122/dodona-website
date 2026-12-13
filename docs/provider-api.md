@@ -44,7 +44,7 @@ Every error has one shape, with a `Request-Id` header beside it.
 | --- | --- |
 | 400 | `INVALID_REQUEST`, `INVALID_JSON`, `IDEMPOTENCY_KEY_REQUIRED`, `INVALID_IDEMPOTENCY_KEY` |
 | 401 | `MISSING_API_KEY`, `INVALID_API_KEY` |
-| 403 | `ACCOUNT_NOT_ALLOWED` (not a provider key), `PUBLISHABLE_KEY_NOT_ALLOWED`, `SECRET_KEY_IN_BROWSER` (a secret key sent to a quote route from a web page), `LIVE_KEYS_UNAVAILABLE` |
+| 403 | `BUYER_CONSENT_REQUIRED` (the buyer or holder has not authorised you, see Buyer consent), `SAMPLE_SUPPLIER_NO_WEBHOOKS`, `ACCOUNT_NOT_ALLOWED` (not a provider key), `PUBLISHABLE_KEY_NOT_ALLOWED`, `SECRET_KEY_IN_BROWSER` (a secret key sent to a quote route from a web page), `LIVE_KEYS_UNAVAILABLE` |
 | 404 | `RESOURCE_MISSING` |
 | 405 | `METHOD_NOT_ALLOWED` |
 | 409 | `INVALID_STATE` (for example claiming a cancelled contract), `RATE_BACKDATED`, `TOO_MANY_ENDPOINTS`, `IDEMPOTENCY_CONFLICT`, `SETTLEMENT_NOT_DUE`, `DISPUTE_OPEN` |
@@ -107,30 +107,34 @@ The answer is 201. The fee is what the buyer pays. `platform_fee_micro` is Dodon
 
 One of your quotes. Another supplier's quote answers 404.
 
+### POST /v1/quotes/presets
+
+Prices the widget's three caps in one call: your posted rate, plus 10% and plus 20%, each rounded to the cent. Same fields as a cap quote, without `cap_rate_micro`. A publishable key may call it. The answer is a list of `{ "object": "quote_preset", "name", "quote", "error" }`. A preset the guardrails refuse has a null `quote` and the error's code and message. Each quote emits `quote.created`. Quotes that expire unbooked are removed after 7 days (`QUOTE_RETENTION_DAYS`). A booked quote is kept for good.
+
 ### POST /v1/contracts
 
-Books one of your live quotes for a named buyer account. The buyer's fee (or a fixed price's deposit) is held, part of the supplier's share is advanced at once, and the GPUs are reserved for every day of the window in one transaction. One quote books one contract, so booking it again returns the same contract. Floors cannot be booked (`FLOOR_NOT_BOOKABLE`). An expired quote gives `QUOTE_EXPIRED`, a posted rate that has moved too far since the quote gives `REQUOTE_REQUIRED`, and a day without room gives `CAPACITY_UNAVAILABLE`.
+Books one of your live quotes for a buyer who has authorised you to book for them, named by your reference for them (`buyer_ref`). Without that consent the answer is 403 `BUYER_CONSENT_REQUIRED`, and the buyer books for themselves on the hosted booking page at `/book?quote=` and the quote id. The buyer's fee (or a fixed price's deposit) is held, part of the supplier's share is advanced at once, and the GPUs are reserved for every day of the window in one transaction. One quote books one contract, so booking it again returns the same contract. Floors cannot be booked (`FLOOR_NOT_BOOKABLE`). An expired quote gives `QUOTE_EXPIRED`, a posted rate that has moved too far since the quote gives `REQUOTE_REQUIRED`, and a day without room gives `CAPACITY_UNAVAILABLE`.
 
 ```sh
 curl -X POST "$DODONA_URL/v1/contracts" \
   -H "Authorization: Bearer $DODONA_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: book-q_e67a" \
-  -d '{ "quote_id": "q_e67a8d419c0eed43", "buyer_account_id": "acc_e7d1b6aceb2885f5" }'
+  -d '{ "quote_id": "q_e67a8d419c0eed43", "buyer_ref": "acct_3f9c0a1b2d4e5f607182" }'
 ```
 
 ```json
 { "object": "contract", "id": "ct_1a36c9d349cad623", "kind": "cap", "status": "booked", "supplier_id": "nc_alpha",
-  "buyer_id": "acc_e7d1b6aceb2885f5", "holder_id": "acc_e7d1b6aceb2885f5",
+  "buyer_ref": "acct_3f9c0a1b2d4e5f607182", "holder_ref": "acct_3f9c0a1b2d4e5f607182",
   "delivery_spec": { "gpu_model": "H100", "variant": "", "gpus": 8, "gpus_per_node": 1, "claim_increment_gpus": 1, "interconnect": "", "region": "US East", "min_availability": 0.99 },
   "window_start": "2026-11-07T21:00:00.000Z", "window_end": "2026-11-14T21:00:00.000Z", "claim_by": "2026-11-04T21:00:00.000Z",
   "quantity_gpu_hours": 1344, "claimed_gpus": 0, "cap_rate_micro": 3500000, "fixed_rate_micro": null,
   "reference": { "type": "supplier_posted", "rate_feed_id": "feed:nc_alpha:H100:US East" },
-  "fee_total_micro": 350280746, "platform_fee_micro": 52542112, "supplier_fee_micro": 297738634, "fee_plan": { "plan": "take_rate", "bps": null }, "deposit_micro": 0,
+  "fee_total_micro": 350280746, "platform_fee_micro": 52542112, "supplier_fee_micro": 297738634, "deposit_micro": 0,
   "escrow": { "advance_fraction": 0.25, "held_micro": 275846087, "advanced_micro": 74434659, "released_micro": 0, "refunded_micro": 0 },
   "cancellation_schedule": [ { "min_days_before_claim_by": 0, "refund_fraction": 0 } ], "make_whole": { "rate_cap_multiple": 2 }, "replacement_rate_micro": null,
   "quote_id": "q_e67a8d419c0eed43", "model_id": "capstrip-ou-jump-v1", "params_version": "model:H100/US East@default;…", "created_at": "2026-10-23T12:00:00.000Z", "updated_at": "2026-10-23T12:00:00.000Z" }
 ```
 
-The answer is 201. The buyer account must exist. Each hour of a cap bills at the lower of the cap and your posted rate for that hour, and a fixed-strike cap bills a claimed hour at the cap rate. `escrow` shows what is held for the contract now, what was advanced to you at booking, what was released at the end and what went back to the buyer. Emits `contract.booked`.
+The answer is 201. A contract names its buyer and holder only by your references, never by their Dodona account. Each other supplier has its own references for the same account. Each hour of a cap bills at the lower of the cap and your posted rate for that hour, and a fixed-strike cap bills a claimed hour at the cap rate. `escrow` shows what is held for the contract now, what was advanced to you at booking, what was released at the end and what went back to the buyer. Emits `contract.booked`.
 
 ### GET /v1/contracts and GET /v1/contracts/{id}
 
@@ -161,19 +165,19 @@ curl -X POST -H "Authorization: Bearer $DODONA_API_KEY" -H "Idempotency-Key: can
 
 ### POST /v1/contracts/{id}/transfer and POST /v1/transfers/{id}/accept
 
-The holder offers a booked cap to a named account at a price, before the claim-by time. Nothing moves until that account accepts and pays. Then the seller receives the price less Dodona's 5% share, the holder changes and the terms do not. The new holder takes delivery on the same terms. Both calls are made on behalf of the account concerned. The accept emits `contract.transferred`.
+The holder offers a booked cap to a named account at a price, before the claim-by time. Nothing moves until that account accepts and pays. Then the seller receives the price less Dodona's 5% share, the holder changes and the terms do not. The new holder takes delivery on the same terms. The offer needs the holder's consent and the accept needs the named account's (a mandate for all its contracts with you). The named account is your reference for it (`to_ref`). After the transfer only the new holder's consent counts. The accept emits `contract.transferred`.
 
 ```sh
 curl -X POST "$DODONA_URL/v1/contracts/ct_1a36c9d349cad623/transfer" \
   -H "Authorization: Bearer $DODONA_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: transfer-ct_1a36" \
-  -d '{ "to_account_id": "acc_2b9e0c41d5a7f318", "price_micro": 2000000000 }'
+  -d '{ "to_ref": "acct_8d2e41c07b9a5f163e20", "price_micro": 2000000000 }'
 curl -X POST -H "Authorization: Bearer $DODONA_API_KEY" -H "Idempotency-Key: accept-tr_5d0c" "$DODONA_URL/v1/transfers/tr_5d0c8e2b1a7f4c96/accept"
 ```
 
 ```json
-{ "object": "transfer", "id": "tr_5d0c8e2b1a7f4c96", "contract_id": "ct_1a36c9d349cad623", "from_holder_id": "acc_e7d1b6aceb2885f5", "to_account_id": "acc_2b9e0c41d5a7f318",
+{ "object": "transfer", "id": "tr_5d0c8e2b1a7f4c96", "contract_id": "ct_1a36c9d349cad623", "from_holder_ref": "acct_3f9c0a1b2d4e5f607182", "to_ref": "acct_8d2e41c07b9a5f163e20",
   "price_micro": 2000000000, "status": "accepted", "accepted_at": "2026-10-24T09:00:00.000Z", "created_at": "2026-10-24T08:00:00.000Z",
-  "seller_receives_micro": 1900000000, "platform_fee_micro": 100000000, "contract": { "object": "contract", "holder_id": "acc_2b9e0c41d5a7f318", "...": "..." } }
+  "seller_receives_micro": 1900000000, "platform_fee_micro": 100000000, "contract": { "object": "contract", "holder_ref": "acct_8d2e41c07b9a5f163e20", "...": "..." } }
 ```
 
 ### POST /v1/contracts/{id}/delivery
@@ -240,7 +244,7 @@ curl -H "Authorization: Bearer $DODONA_API_KEY" "$DODONA_URL/v1/capacity?gpu_mod
 
 ### POST /v1/webhook_endpoints
 
-Adds an endpoint. The answer carries the signing secret (`whsec_…`) once. A supplier can have five endpoints.
+Adds an endpoint. The answer carries the signing secret (`whsec_…`) once. A supplier can have five endpoints. A shared sample supplier, whose one-click login every visitor uses, cannot add any (403 `SAMPLE_SUPPLIER_NO_WEBHOOKS`). Sign up for a provider account of your own.
 
 ```sh
 curl -X POST "$DODONA_URL/v1/webhook_endpoints" \
@@ -297,11 +301,11 @@ Each event is POSTed to every enabled endpoint of your neocloud as JSON, the sam
 
 Answer with any 2xx within 10 seconds. The answer body is ignored and redirects are not followed. Anything else is retried after 1 minute, then 2, 4, 8 and so on, at most 6 hours apart, for 24 hours from the event, after which the delivery is given up (the event stays in `GET /v1/events`). Every attempt re-checks the endpoint address.
 
-On a long-running server a timer sends deliveries every 30 seconds. On the serverless deploy there is no timer; your pending deliveries are sent after each of your own API calls.
+On a long-running server a timer sends deliveries every 30 seconds. On the serverless deploy there is no timer, so your pending deliveries are sent after each of your own API calls, and a call waits at most two seconds on them. Deliveries to one endpoint go in order, and a few endpoints are served at once, so a slow endpoint delays only its own events. Delivered and given-up deliveries, and their events once nothing is pending, are removed after 30 days (`WEBHOOK_RETENTION_DAYS`), so `GET /v1/events` replays the last 30 days.
 
 ### Event types
 
-Every event has the same envelope, `{ "object": "event", "id", "type", "created_at", "data" }`. Contract events carry the stored contract in `data.contract`, with the fields of the contract object above flattened (for example `gpu_model`, `reference_type`, `fee_plan` and `escrow_held_micro`). The samples below show `data` and shorten `contract`.
+Every event has the same envelope, `{ "object": "event", "id", "type", "created_at", "data" }`. Contract events carry the public contract object in `data.contract`, the same object `GET /v1/contracts/{id}` answers with at that moment. Accounts appear only as your references. The samples below show `data` and shorten `contract`.
 
 | Type | When | `data` |
 | --- | --- | --- |
@@ -310,7 +314,7 @@ Every event has the same envelope, `{ "object": "event", "id", "type", "created_
 | `contract.claimed` | a claim | `contract` |
 | `contract.cancelled` | a cancellation, or a fixed-price buyer default | `contract`, `refund_micro` or `reason` |
 | `contract.lapsed` | the claim-by time passes with no claim | `contract` |
-| `contract.transferred` | the named account accepts a transfer | `contract`, `transfer_id`, `from_holder_id` |
+| `contract.transferred` | the named account accepts a transfer | `contract`, `transfer_id`, `from_holder_ref` |
 | `delivery.started` | you confirm access | `contract` |
 | `delivery.failed` | you report a failure, or availability falls below the minimum | `contract`, `reason` |
 | `usage.recorded` | an hourly record, or a resolved dispute | `contract`, `usage` |
@@ -324,25 +328,22 @@ Every event has the same envelope, `{ "object": "event", "id", "type", "created_
 
 ```json
 { "object": "event", "id": "evt_a00ff82f1810092d5cd593c1", "type": "contract.booked", "created_at": "2026-10-23T12:00:00.000Z",
-  "data": { "contract": { "id": "ct_1a36c9d349cad623", "kind": "cap", "status": "booked", "supplier_id": "nc_alpha", "buyer_id": "acc_e7d1b6aceb2885f5", "holder_id": "acc_e7d1b6aceb2885f5",
-    "gpu_model": "H100", "variant": "", "gpus": 8, "gpus_per_node": 1, "claim_increment_gpus": 1, "interconnect": "", "region": "US East", "min_availability": 0.99,
-    "window_start": "2026-11-07T21:00:00.000Z", "window_end": "2026-11-14T21:00:00.000Z", "claim_by": "2026-11-04T21:00:00.000Z", "quantity_gpu_hours": 1344, "claimed_gpus": 0,
-    "cap_rate_micro": 3500000, "fixed_rate_micro": null, "reference_type": "supplier_posted", "rate_feed_id": "feed:nc_alpha:H100:US East",
-    "fee_total_micro": 350280746, "platform_fee_micro": 52542112, "supplier_fee_micro": 297738634, "fee_plan": "take_rate", "fee_plan_bps": null, "deposit_micro": 0,
-    "advance_fraction": 0.25, "escrow_held_micro": 275846087, "escrow_advanced_micro": 74434659, "escrow_released_micro": 0, "escrow_refunded_micro": 0, "replacement_rate_micro": null,
-    "quote_id": "q_e67a8d419c0eed43", "model_id": "capstrip-ou-jump-v1", "params_version": "model:H100/US East@default;…",
-    "created_at": "2026-10-23T12:00:00.000Z", "updated_at": "2026-10-23T12:00:00.000Z", "cancellation_schedule": [ { "min_days_before_claim_by": 0, "refund_fraction": 0 } ], "make_whole": { "rate_cap_multiple": 2 } } } }
+  "data": { "contract": { "object": "contract", "id": "ct_1a36c9d349cad623", "kind": "cap", "status": "booked", "supplier_id": "nc_alpha",
+    "buyer_ref": "acct_3f9c0a1b2d4e5f607182", "holder_ref": "acct_3f9c0a1b2d4e5f607182", "delivery_spec": { "gpu_model": "H100", "gpus": 8, "...": "..." },
+    "window_start": "2026-11-07T21:00:00.000Z", "window_end": "2026-11-14T21:00:00.000Z", "claim_by": "2026-11-04T21:00:00.000Z", "cap_rate_micro": 3500000,
+    "fee_total_micro": 350280746, "platform_fee_micro": 52542112, "supplier_fee_micro": 297738634,
+    "escrow": { "advance_fraction": 0.25, "held_micro": 275846087, "advanced_micro": 74434659, "released_micro": 0, "refunded_micro": 0 }, "...": "..." } } }
 ```
 
 ```json
 { "type": "contract.claimed", "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "claimed", "claimed_gpus": 8, "...": "..." } } }
 { "type": "contract.cancelled", "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "cancelled", "...": "..." }, "refund_micro": 0 } }
 { "type": "contract.lapsed", "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "lapsed", "...": "..." } } }
-{ "type": "contract.transferred", "data": { "contract": { "id": "ct_1a36c9d349cad623", "holder_id": "acc_2b9e0c41d5a7f318", "...": "..." }, "transfer_id": "tr_5d0c8e2b1a7f4c96", "from_holder_id": "acc_e7d1b6aceb2885f5" } }
+{ "type": "contract.transferred", "data": { "contract": { "id": "ct_1a36c9d349cad623", "holder_ref": "acct_8d2e41c07b9a5f163e20", "...": "..." }, "transfer_id": "tr_5d0c8e2b1a7f4c96", "from_holder_ref": "acct_3f9c0a1b2d4e5f607182" } }
 { "type": "delivery.started", "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "delivering", "...": "..." } } }
 { "type": "delivery.failed", "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "delivery_failed", "...": "..." }, "reason": "rack power loss" } }
-{ "type": "usage.recorded", "data": { "contract": { "id": "ct_1a36c9d349cad623", "...": "..." }, "usage": { "contract_id": "ct_1a36c9d349cad623", "hour_start": "2026-11-07T21:00:00.000Z", "available_gpu_hours": 8, "disputed": 0, "dispute_reason": null, "resolved_at": null, "created_at": "2026-11-07T21:00:00.000Z", "updated_at": "2026-11-07T21:00:00.000Z" } } }
-{ "type": "contract.settled", "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "settled", "...": "..." }, "statement": { "failed": false, "billedMicro": 3745728000, "claimedGpuHours": 1344, "deliveredGpuHours": 1344, "undeliveredGpuHours": 0, "feeRefundMicro": 0, "makeWholeMicro": 0, "retainedFeeMicro": 350280746, "platformFeeMicro": 52542112, "supplierFeeMicro": 297738634, "computePlatformMicro": 37457280, "computeSupplierMicro": 3708270720, "supplierPaidMicro": 3931574695, "receivableMicro": 0, "...": "..." } } }
+{ "type": "usage.recorded", "data": { "contract": { "id": "ct_1a36c9d349cad623", "...": "..." }, "usage": { "contract_id": "ct_1a36c9d349cad623", "hour_start": "2026-11-07T21:00:00.000Z", "available_gpu_hours": 8, "disputed": false, "created_at": "2026-11-07T21:00:00.000Z", "updated_at": "2026-11-07T21:00:00.000Z" } } }
+{ "type": "contract.settled", "data": { "contract": { "id": "ct_1a36c9d349cad623", "status": "settled", "...": "..." }, "statement": { "failed": false, "billed_micro": 3745728000, "claimed_gpu_hours": 1344, "delivered_gpu_hours": 1344, "undelivered_gpu_hours": 0, "fee_refund_micro": 0, "make_whole_micro": 0, "retained_fee_micro": 350280746, "platform_fee_micro": 52542112, "supplier_fee_micro": 297738634, "compute_platform_micro": 37457280, "compute_supplier_micro": 3708270720, "supplier_paid_micro": 3931574695, "receivable_micro": 0 } } }
 { "type": "payout.released", "data": { "contract": { "id": "ct_1a36c9d349cad623", "...": "..." }, "payout": { "amount_micro": 3931574695, "reason": "settled" } } }
 ```
 
@@ -378,7 +379,7 @@ Each state-changing contract call needs an `Idempotency-Key`. A retry with the s
 
 ## The Lock this rate widget
 
-`widget/lock-rate.js` puts a Lock this rate button on your own pages. It takes a publishable test key and a SKU, prices three caps (your posted rate, plus 10% and plus 20%) through `POST /v1/quotes` and shows the fee and how it splits. The buyer continues on the hosted booking page at `/book`, signs in to Dodona and books, and you receive `contract.booked`.
+`widget/lock-rate.js` puts a Lock this rate button on your own pages. It takes a publishable test key and a SKU, prices three caps (your posted rate, plus 10% and plus 20%) in one call to `POST /v1/quotes/presets` and shows the fee and how it splits. The buyer continues on the hosted booking page at `/book`, signs in to Dodona and books, and you receive `contract.booked`.
 
 ```html
 <script src="https://DODONA_HOST/widget/lock-rate.js" async
@@ -386,7 +387,22 @@ Each state-changing contract call needs an `Idempotency-Key`. A retry with the s
   data-window-start="2027-01-04T21:00:00Z" data-window-end="2027-01-11T21:00:00Z"></script>
 ```
 
-Optional are `data-claim-by` and `data-target` (a CSS selector to render into). The widget adds one global, `DodonaLockRate`, renders into a closed shadow root with its own stylesheet and sets all text as text. Only the quote routes answer cross-origin requests, with `Access-Control-Allow-Origin: *` and no credentials, and only for publishable keys. A secret key sent from a web page is refused with `SECRET_KEY_IN_BROWSER`. The hosted booking page cannot be framed. Every page view that opens the panel makes three quote calls on your key, which count toward its rate limit.
+Optional are `data-claim-by` and `data-target` (a CSS selector to render into). The widget adds one global, `DodonaLockRate`, renders into a closed shadow root with its own stylesheet and sets all text as text. Only the quote routes answer cross-origin requests, with `Access-Control-Allow-Origin: *` and no credentials, and only for publishable keys. A secret key sent from a web page is refused with `SECRET_KEY_IN_BROWSER`. The hosted booking page cannot be framed. Each opening of the panel makes one call on your key, which counts toward its rate limit.
+
+## Buyer consent
+
+A supplier key never acts for a buyer by default. The buyer books for themselves on the hosted booking page, signed in to Dodona. There they may tick, unticked by default, to let you claim, cancel or offer a transfer of that one contract for them. Separately, they may let you do that for all their contracts with you, which also lets you book new contracts for them through `POST /v1/contracts`. This consent is a mandate. The buyer can revoke it at any time from their account, and a revoked mandate stops the next call.
+
+| Call | Needs |
+| --- | --- |
+| `POST /v1/contracts` | the buyer's mandate for all their contracts with you |
+| `/claim`, `/cancel`, `/transfer` | the current holder's mandate for this contract or for all |
+| `POST /v1/transfers/{id}/accept` | the named account's mandate for all their contracts with you |
+| delivery, usage, exposure, rates, capacity, quotes | nothing from the buyer |
+
+Without it the answer is 403 `BUYER_CONSENT_REQUIRED`. Buyers and holders appear only as your references (`acct_…`). You learn a reference from a contract or an event, and it means nothing to another supplier.
+
+A shared sample supplier's rate takes effect now. A post dated more than five minutes ahead is refused, so no visitor can make its quotes go stale for everyone.
 
 ## Fee plans
 

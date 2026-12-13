@@ -1,7 +1,7 @@
 /*
  * Dodona "Lock this rate" widget. A supplier adds one script tag with a publishable test key and a SKU, and the page shows
  * a button that opens a quote panel with three cap presets (the supplier's posted rate, plus 10% and plus 20%) and the fee
- * breakdown from POST /v1/quotes. Continuing opens the hosted booking page on the Dodona site in a new tab.
+ * breakdown, priced in one call to POST /v1/quotes/presets. Continuing opens the hosted booking page on the Dodona site in a new tab.
  *
  *   <script src="https://DODONA_HOST/widget/lock-rate.js" async
  *     data-key="pk_test_..." data-gpu-model="H100" data-region="US East" data-gpus="64"
@@ -18,9 +18,8 @@
   'use strict';
   if (window.DodonaLockRate) return;
 
-  var PRESETS = [{ label: 'Posted rate', bump: 0 }, { label: 'Plus 10%', bump: 0.1 }, { label: 'Plus 20%', bump: 0.2 }];
+  var PRESETS = [{ name: 'posted_rate', label: 'Posted rate' }, { name: 'plus_10', label: 'Plus 10%' }, { name: 'plus_20', label: 'Plus 20%' }];
   var PUBLISHABLE = /^pk_test_[0-9A-Za-z]{20,80}$/;
-  var CENT_MICRO = 10000;
   var SETTLEMENT = 'Each hour you use is billed at the lower of the cap and the posted rate for that hour.';
   var script = document.currentScript;
   var defaultOrigin = script && script.src ? new URL(script.src).origin : location.origin;
@@ -53,11 +52,10 @@
     return { options: options };
   }
 
-  function requestQuote(options, capRateMicro) {
-    var body = { kind: 'cap', gpu_model: options.gpuModel, region: options.region, gpus: options.gpus, window_start: options.windowStart, window_end: options.windowEnd };
+  function requestPresets(options) {
+    var body = { gpu_model: options.gpuModel, region: options.region, gpus: options.gpus, window_start: options.windowStart, window_end: options.windowEnd };
     if (options.claimBy) body.claim_by = options.claimBy;
-    if (capRateMicro) body.cap_rate_micro = capRateMicro;
-    return fetch(options.origin + '/v1/quotes', {
+    return fetch(options.origin + '/v1/quotes/presets', {
       method: 'POST', mode: 'cors', credentials: 'omit',
       headers: { Authorization: 'Bearer ' + options.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).then(function (response) {
@@ -172,14 +170,14 @@
         values[index].textContent = money(q.cap_rate_micro) + ' cap, fee ' + money(q.fee.total_micro);
         presets.children[index].disabled = false;
       };
-      requestQuote(options, null).then(function (base) {
-        settle(0, base);
-        select(0);
+      requestPresets(options).then(function (list) {
+        PRESETS.forEach(function (preset, i) {
+          var found = list.data.filter(function (item) { return item.name === preset.name; })[0];
+          if (found && found.quote) settle(i, found.quote);
+          else values[i].textContent = 'Not available';
+        });
+        if (quotes[0]) select(0);
         status.textContent = '';
-        return Promise.all(PRESETS.slice(1).map(function (preset, i) {
-          var cap = Math.round((base.posted_rate_micro * (1 + preset.bump)) / CENT_MICRO) * CENT_MICRO;
-          return requestQuote(options, cap).then(function (q) { settle(i + 1, q); }, function () { values[i + 1].textContent = 'Not available'; });
-        }));
       }).catch(function (error) {
         status.textContent = error.message;
         status.className = 'dlr-status dlr-error';

@@ -46,13 +46,14 @@ export async function loadAccount() {
 // Only the three console paths are followed after sign-in.
 export const safeHome = home => (['/dashboard', '/provider', '/admin'].includes(home) ? home : '/dashboard');
 
-/** One-click entry to a seeded console: the button stays disabled while it works, and a failure shows in `alert`. */
-export async function openDemo(role, button, alert) {
+/** One-click entry to a seeded console: the button stays disabled while it works, and a failure shows in `alert`. `next` is an already checked return path. */
+export async function openDemo(role, button, alert, next = null) {
   alert.textContent = '';
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
   try {
-    location.assign(safeHome((await api('/api/auth/demo', { method: 'POST', body: { role } })).home));
+    const { home } = await api('/api/auth/demo', { method: 'POST', body: { role } });
+    location.assign(next || safeHome(home));
   } catch {
     alert.textContent = 'That console could not be opened. Try again in a moment.';
     button.disabled = false;

@@ -58,32 +58,30 @@ Put the Lock this rate button on your pricing page with your publishable key and
   data-window-start="2027-01-04T21:00:00Z" data-window-end="2027-01-11T21:00:00Z"></script>
 ```
 
-Behind the button the widget prices caps with your publishable key. This is the same call. Keep the `id` of the answer as `QUOTE_ID`.
+Behind the button the widget prices the three caps with your publishable key in one call. This is the same call.
 
 ```sh
-curl -X POST "$DODONA_URL/v1/quotes" \
+curl -X POST "$DODONA_URL/v1/quotes/presets" \
   -H "Authorization: Bearer $DODONA_PUBLISHABLE_KEY" -H "Content-Type: application/json" \
-  -d '{ "kind": "cap", "gpu_model": "H100", "region": "US East", "gpus": 64, "window_start": "2027-01-04T21:00:00Z", "window_end": "2027-01-11T21:00:00Z" }'
+  -d '{ "gpu_model": "H100", "region": "US East", "gpus": 64, "window_start": "2027-01-04T21:00:00Z", "window_end": "2027-01-11T21:00:00Z" }'
 ```
 
-When a buyer books on the hosted page, your receiver gets `contract.booked`. To try the flow from your server instead, book the quote for a test buyer account, `BUYER_ACCOUNT_ID`, within 15 minutes of the quote. Keep the `id` of the answer as `CONTRACT_ID`.
+The buyer books on the hosted booking page at `/book?quote=` and the quote id, signed in to Dodona. Only the buyer can book for themselves. On that page the buyer may also tick, unticked by default, to let you claim, cancel or offer a transfer of the contract for them, and separately to let you do that and book new contracts for all their contracts with you. You receive `contract.booked`, and the contract names the buyer by a reference of yours, `holder_ref`, never by their Dodona account. Find the contract and keep its `id` as `CONTRACT_ID`.
 
 ```sh
-curl -X POST "$DODONA_URL/v1/contracts" \
-  -H "Authorization: Bearer $DODONA_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: quickstart-book" \
-  -d "{ \"quote_id\": \"$QUOTE_ID\", \"buyer_account_id\": \"$BUYER_ACCOUNT_ID\" }"
+curl -H "Authorization: Bearer $DODONA_API_KEY" "$DODONA_URL/v1/contracts?status=booked"
 ```
 
 ## 5. Deliver and post usage
 
-The holder claims the GPUs by the claim-by time. In test mode you can claim on their behalf.
+The holder claims the GPUs by the claim-by time, in their console. If they ticked the box when they booked, you can claim for them. Without it this call answers 403 `BUYER_CONSENT_REQUIRED`.
 
 ```sh
 curl -X POST "$DODONA_URL/v1/contracts/$CONTRACT_ID/claim" \
   -H "Authorization: Bearer $DODONA_API_KEY" -H "Idempotency-Key: quickstart-claim"
 ```
 
-At the window start, confirm access.
+At the window start, confirm access. Delivery and usage are yours to report, so they need no permission from the buyer.
 
 ```sh
 curl -X POST "$DODONA_URL/v1/contracts/$CONTRACT_ID/delivery" \
@@ -91,7 +89,7 @@ curl -X POST "$DODONA_URL/v1/contracts/$CONTRACT_ID/delivery" \
   -d '{ "status": "started" }'
 ```
 
-Then post each hour's availability, the claimed GPU-hours you made available whether or not the buyer ran jobs.
+Once each hour has ended, post its availability, the claimed GPU-hours you made available whether or not the buyer ran jobs.
 
 ```sh
 curl -X POST "$DODONA_URL/v1/usage" \

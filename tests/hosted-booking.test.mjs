@@ -111,18 +111,18 @@ test('the hosted booking page cannot be framed, books for a signed-in buyer and 
   assert.equal(shown.status, 200);
   assert.deepEqual([shown.data.signedIn, shown.data.canBook, shown.data.booked, shown.data.supplier.name], [false, false, false, 'Alpha Cloud']);
   assert.equal(shown.data.quote.fee.total_micro, quote.fee.total_micro);
-  assert.equal((await s.f.anonymous.post(`/api/offers/quote/${quote.id}/book`)).status, 401);
+  assert.equal((await s.f.anonymous.post(`/api/offers/quote/${quote.id}/book`, {})).status, 401);
 
   const buyer = await s.f.as('demo@dodona.markets');
-  const made = await buyer.post(`/api/offers/quote/${quote.id}/book`);
+  const made = await buyer.post(`/api/offers/quote/${quote.id}/book`, {});
   assert.equal(made.status, 201, JSON.stringify(made.data));
   assert.deepEqual([made.data.contract.status, made.data.contract.supplier_id, made.data.contract.fee_total_micro], ['booked', 'nc_alpha', quote.fee.total_micro]);
-  const again = await buyer.post(`/api/offers/quote/${quote.id}/book`);
+  const again = await buyer.post(`/api/offers/quote/${quote.id}/book`, {});
   assert.deepEqual([again.status, again.data.contract.id], [200, made.data.contract.id], 'booking twice returns the same contract');
   const lender = await s.f.as('credit@meridian.example');
-  assert.equal((await lender.post(`/api/offers/quote/${quote.id}/book`)).status, 409, 'another account cannot book it');
+  assert.equal((await lender.post(`/api/offers/quote/${quote.id}/book`, {})).status, 409, 'another account cannot book it');
   assert.equal((await lender.get(`/api/offers/quote/${quote.id}`)).data.contract, null, 'nor see the contract');
-  assert.equal((await buyer.post(`/api/offers/quote/${quote.id}/book`, undefined, { Origin: ELSEWHERE })).status, 403, 'the platform origin check applies');
+  assert.equal((await buyer.post(`/api/offers/quote/${quote.id}/book`, {}, { Origin: ELSEWHERE })).status, 403, 'the platform origin check applies');
 
   for (let i = 0; i < 50 && !events.some(e => e.type === 'contract.booked'); i++) await new Promise(resolve => setTimeout(resolve, 20));
   const delivered = events.find(e => e.type === 'contract.booked');
@@ -154,10 +154,11 @@ test('only an admin sets a supplier’s fee plan, and the next booking uses it',
   assert.deepEqual(set.data.feePlan, { supplierId: 'nc_alpha', plan: 'bps_notional', bps: 50 });
   assert.ok((await admin.get('/api/admin/fee-plans')).data.feePlans.some(p => p.supplierId === 'nc_alpha' && p.plan === 'bps_notional'));
   const quote = (await s.call(s.secret, 'POST', '/v1/quotes', CAP, { 'Idempotency-Key': 'q' })).data;
-  const buyerId = get(s.db, 'SELECT id FROM accounts WHERE email = ?', 'demo@dodona.markets').id;
-  const contract = await s.call(s.secret, 'POST', '/v1/contracts', { quote_id: quote.id, buyer_account_id: buyerId }, { 'Idempotency-Key': 'c' });
-  assert.equal(contract.status, 201, JSON.stringify(contract.data));
-  assert.deepEqual(contract.data.fee_plan, { plan: 'bps_notional', bps: 50 });
-  const notional = contract.data.cap_rate_micro * contract.data.quantity_gpu_hours;
-  assert.equal(contract.data.platform_fee_micro, Math.min(Math.round(notional * 50 / 10_000), contract.data.fee_total_micro), 'Dodona’s share is 50 bps of the cap notional');
+  const made = await buyer.post(`/api/offers/quote/${quote.id}/book`, {});
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const contract = made.data.contract;
+  assert.ok(!('fee_plan' in contract), 'the plan itself is never shown to a supplier');
+  assert.equal(get(s.db, 'SELECT fee_plan FROM contracts WHERE id = ?', contract.id).fee_plan, 'bps_notional');
+  const notional = contract.cap_rate_micro * contract.quantity_gpu_hours;
+  assert.equal(contract.platform_fee_micro, Math.min(Math.round(notional * 50 / 10_000), contract.fee_total_micro), 'Dodona’s share is 50 bps of the cap notional');
 });

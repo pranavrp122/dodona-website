@@ -1,4 +1,7 @@
-/** Orders list: every order for the signed-in account, newest first, with a status filter, and the transfers other accounts offered it, accepted and paid by card. */
+/**
+ * Orders list: every order for the signed-in account, newest first, with a status filter, the transfers other accounts
+ * offered it, accepted and paid by card, and the consents it gave suppliers to act for it, each revocable after a confirm.
+ */
 import { escapeHtml as esc, icon, windowLabel } from '/dashboard-view.js';
 import { api, startPage, toast, money, rate, fmtDate, kindPill, statusPill } from '/platform-shell.js';
 
@@ -13,6 +16,8 @@ let orders = [];
 let incoming = [];
 let filter = 'all';
 let opened = null;
+let mandates = [];
+let confirming = null;
 
 function row(o) {
   const href = `/orders/${encodeURIComponent(o.ref)}`;
@@ -87,13 +92,49 @@ async function accept(id, card, onError) {
   }
 }
 
+/* ---------- consents this account gave suppliers ---------- */
+function covers(m) {
+  if (m.scope === 'all') return 'All your contracts with this supplier';
+  const order = orders.find(o => o.contractId === m.contractId);
+  return order ? `Order ${order.ref}` : `Contract ${m.contractId}`;
+}
+
+function mandateItem(m) {
+  const acts = confirming === m.id
+    ? `<span class="d-sub" id="md-ask-${esc(m.id)}">Revoke this consent?</span><button type="button" class="btn btn-sm btn-primary" data-act="revoke-confirm" data-mandate="${esc(m.id)}">${icon('check')}<span>Yes, revoke it</span></button><button type="button" class="btn btn-sm" data-act="revoke-cancel">${icon('x')}<span>Keep it</span></button>`
+    : `<button type="button" class="btn btn-sm" data-act="revoke" data-mandate="${esc(m.id)}">${icon('x')}<span>Revoke</span></button>`;
+  return `<li class="p-lease"><div class="p-lease-h"><div><b>${esc(m.supplierName)}</b><span class="d-sub">${esc(covers(m))} · given ${esc(fmtDate(m.createdAt))}</span></div></div><div class="p-lease-acts"${confirming === m.id ? ` role="group" aria-labelledby="md-ask-${esc(m.id)}"` : ''}>${acts}</div></li>`;
+}
+
+function renderMandates() {
+  $('or-md-box').hidden = !mandates.length;
+  $('or-md-count').textContent = String(mandates.length);
+  $('or-mandates').innerHTML = mandates.map(mandateItem).join('');
+}
+
+async function revoke(id, button) {
+  button.disabled = true;
+  try {
+    await api(`/api/account/mandates/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: {} });
+    mandates = mandates.filter(m => m.id !== id);
+    confirming = null;
+    renderMandates();
+    toast('Consent revoked. That supplier can no longer act under it.');
+  } catch (error) {
+    toast(error.message);
+    button.disabled = false;
+  }
+}
+
 async function load() {
   try {
-    const [list, transfers] = await Promise.all([api('/api/orders'), api('/api/transfers').catch(() => ({ incoming: [] }))]);
+    const [list, transfers, given] = await Promise.all([api('/api/orders'), api('/api/transfers').catch(() => ({ incoming: [] })), api('/api/account/mandates').catch(() => ({ mandates: [] }))]);
     orders = list.orders || [];
     incoming = transfers.incoming || [];
+    mandates = given.mandates || [];
     render();
     renderIncoming();
+    renderMandates();
   } catch (error) {
     $('or-rows').innerHTML = `<tr><td colspan="8" class="d-muted">${esc(error.message)}</td></tr>`;
   }
@@ -115,6 +156,13 @@ $('or-incoming').addEventListener('click', event => {
   if (!button) return;
   if (button.dataset.act === 'open-card') { opened = button.dataset.transfer; renderIncoming(); $(`tc-name-${opened}`)?.focus(); }
   if (button.dataset.act === 'accept-free') { button.disabled = true; accept(button.dataset.transfer, null, message => { toast(message); button.disabled = false; }); }
+});
+$('or-mandates').addEventListener('click', event => {
+  const button = event.target.closest('button[data-act]');
+  if (!button) return;
+  if (button.dataset.act === 'revoke') { confirming = button.dataset.mandate; renderMandates(); $('or-mandates').querySelector('[data-act="revoke-confirm"]')?.focus(); }
+  if (button.dataset.act === 'revoke-cancel') { confirming = null; renderMandates(); }
+  if (button.dataset.act === 'revoke-confirm') revoke(button.dataset.mandate, button);
 });
 $('or-incoming').addEventListener('submit', event => {
   event.preventDefault();

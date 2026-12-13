@@ -1,7 +1,8 @@
 // GPU checkout calculator for "How it works". Demo only: no payment, no booking, no server writes.
 // Quotes come from GET /api/quote (capstrip-ou-jump-v1 on the supplier's posted rate). When it does not answer, the same
 // engine prices the quote in this browser on the stand-in supplier's sample posted rate, labelled indicative.
-// The chart shows the index history from GET /api/prices when it answers; nothing is priced from it.
+// The chart shows the index history from GET /api/prices only while GET /api/market says the index display is licensed;
+// nothing is priced from it.
 // Each demo receipt is appended to sessionStorage.dodonaDemoBookings for the dashboard.
 import { offlineQuote } from "/lib/booking/offline-quote.mjs";
 import { standInFor } from "/lib/booking/stand-ins.mjs";
@@ -539,6 +540,9 @@ async function loadPrices() {
   if (!window.fetch || !window.AbortController) return;
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), PRICE_TIMEOUT);
   try {
+    // the index history is served only while its display is licensed, so ask first and never request it otherwise
+    const market = await fetch("/api/market", { signal: ctrl.signal, headers: { Accept: "application/json" } });
+    if (!market.ok || (await market.json())?.indexLicensed !== true) return;
     const res = await fetch("/api/prices", { signal: ctrl.signal, headers: { Accept: "application/json" } });
     if (!res.ok) return;
     const body = await res.json();

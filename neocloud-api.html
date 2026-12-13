@@ -57,7 +57,7 @@
       <h2 id="g-flow">The life of one contract</h2>
       <ol class="g-flow">
         <li><span class="g-dir">You to Dodona</span><span><code>PUT /v1/rates</code> publishes your posted on-demand rate for a GPU model and region, at least once a day. <code>PUT /v1/capacity</code> says how many GPUs you can reserve on each day.</span></li>
-        <li><span class="g-dir">Buyer and Dodona</span><span>A buyer prices a cap through your Lock this rate widget or <code>POST /v1/quotes</code>, then books it. Dodona sends you <code>contract.booked</code>. The fee is held, part of your share is advanced to you, and the GPUs are reserved for every day of the window.</span></li>
+        <li><span class="g-dir">Buyer and Dodona</span><span>A buyer prices a cap through your Lock this rate widget or <code>POST /v1/quotes</code>, then books it on the hosted booking page, signed in to Dodona. Dodona sends you <code>contract.booked</code>, naming the buyer by a reference of yours, never by their account. The fee is held, part of your share is advanced to you, and the GPUs are reserved for every day of the window.</span></li>
         <li><span class="g-dir">Holder to Dodona</span><span>The holder claims all or part of the GPUs by the claim-by date (<code>contract.claimed</code>). Unclaimed GPUs go back to your capacity and their fee is kept. With no claim at all the contract lapses (<code>contract.lapsed</code>) and the fee is released.</span></li>
         <li><span class="g-dir">You to Dodona</span><span>At the window start you confirm access with <code>POST /v1/contracts/{id}/delivery</code> (<code>delivery.started</code>), or report that you cannot deliver (<code>delivery.failed</code>).</span></li>
         <li><span class="g-dir">You to Dodona</span><span><code>POST /v1/usage</code> records each hour's available GPU-hours for the claimed GPUs, used or not (<code>usage.recorded</code>).</span></li>
@@ -71,12 +71,13 @@
       <dl class="g-math">
         <div><dt>Rates and capacity</dt><dd><code>PUT /v1/rates</code>, <code>PUT /v1/capacity</code> and <code>GET /v1/capacity</code>.</dd></div>
         <div><dt>Quotes</dt><dd><code>POST /v1/quotes</code> and <code>GET /v1/quotes/{id}</code>, the only routes a publishable key can call. A quote shows the fee, how it splits and when it expires.</dd></div>
-        <div><dt>Contracts</dt><dd><code>POST /v1/contracts</code> books a quote for a named buyer account. <code>GET /v1/contracts</code> lists yours and <code>GET /v1/contracts/{id}</code> reads one.</dd></div>
-        <div><dt>For the holder</dt><dd><code>/claim</code>, <code>/cancel</code> and <code>/transfer</code> under <code>/v1/contracts/{id}</code>, and <code>POST /v1/transfers/{id}/accept</code> for the named account.</dd></div>
+        <div><dt>Contracts</dt><dd><code>POST /v1/contracts</code> books a quote for a buyer who has allowed you to book for them. <code>GET /v1/contracts</code> lists yours and <code>GET /v1/contracts/{id}</code> reads one.</dd></div>
+        <div><dt>For the holder</dt><dd><code>/claim</code>, <code>/cancel</code> and <code>/transfer</code> under <code>/v1/contracts/{id}</code>, and <code>POST /v1/transfers/{id}/accept</code> for the named account. Each works only when the account concerned has allowed you to act for it.</dd></div>
         <div><dt>Delivery and usage</dt><dd><code>POST /v1/contracts/{id}/delivery</code> and <code>POST /v1/usage</code>.</dd></div>
         <div><dt>Exposure</dt><dd><code>GET /v1/exposure</code> shows each day's reserved and claimed GPUs, capped notional, and the money held and released.</dd></div>
         <div><dt>Webhooks and events</dt><dd><code>/v1/webhook_endpoints</code> to add, list and delete endpoints, and <code>GET /v1/events</code> to replay events after an outage.</dd></div>
       </dl>
+      <p>You act for a buyer only with their consent. When booking, a buyer may tick, unticked by default, to let you claim, cancel or offer a transfer of that contract for them, or of all their contracts with you, which also lets you book new ones for them. They can revoke it at any time from their account. Without it these calls answer 403 <code>BUYER_CONSENT_REQUIRED</code>. Delivery, usage and exposure need nothing from the buyer.</p>
       <p>Errors share one shape, <code>{ "error": { "code", "message", "param" } }</code>. A pricing or booking rule that is not met answers 422 with a code such as <code>RATE_STALE</code>, <code>QUOTE_EXPIRED</code> or <code>CAPACITY_UNAVAILABLE</code>. Money is whole micro-dollars in fields ending <code>_micro</code>, so $3.19 is <code>3190000</code>, and every time is ISO 8601 in UTC.</p>
       <pre><code>curl -X PUT "$DODONA_URL/v1/rates" \
   -H "Authorization: Bearer $DODONA_API_KEY" -H "Content-Type: application/json" \

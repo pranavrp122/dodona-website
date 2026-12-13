@@ -46,6 +46,12 @@
       </dl>
       <p class="form-fine" id="bk-model" hidden></p>
       <p class="form-error" id="bk-error" role="alert" hidden></p>
+      <fieldset class="book-consent" id="bk-consent" hidden>
+        <legend>Let the supplier act for you</legend>
+        <label><input type="checkbox" id="bk-mandate"> <span>Let <b class="bk-supplier-name">the supplier</b> claim, cancel or offer a transfer of this contract for me through its API.</span></label>
+        <label><input type="checkbox" id="bk-mandate-all" disabled> <span>Also for all my contracts with <b class="bk-supplier-name">the supplier</b>, including new bookings it makes for me, which charge me their fees.</span></label>
+        <p class="form-fine">Both are off unless you tick them. Without them, only you can claim, cancel or transfer, and the supplier cannot book for you. You can revoke either at any time from your account.</p>
+      </fieldset>
       <div class="book-actions">
         <button type="button" class="btn btn-primary" id="bk-book" hidden>Book this rate</button>
         <a class="btn" id="bk-signin" href="/sign-in" hidden>Sign in to book</a>
