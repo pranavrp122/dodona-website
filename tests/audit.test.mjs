@@ -165,8 +165,9 @@ test('quotes are audited at most once per client every 15 seconds and marks once
   await fetch(quoteUrl);
   assert.equal(await count('quote'), quotesBefore + 2);
   const [latest] = (await (await fetch(`${origin}/api/audit?kind=quote&limit=1`)).json()).entries;
-  assert.match(latest.summary, /^Quote · H100 × 64 · 2026-11-02 to 2026-11-09 · call \$2\.50 · fee \$\d+\.\d{2}\/h$/);
-  assert.deepEqual(Object.keys(latest.data).sort(), ['asOf', 'method', 'premiumTotal']);
+  assert.match(latest.summary, /^Quote · H100 × 64 · 2026-11-02 to 2026-11-09 · cap \$2\.50 · fee \$\d+\.\d{2}\/h$/);
+  assert.deepEqual(Object.keys(latest.data).sort(), ['asOf', 'feeTotalMicro', 'modelId', 'paramsVersion']);
+  assert.equal(latest.data.modelId, 'capstrip-ou-jump-v1');
   assert.equal((await fetch(`${origin}/api/quote?gpu=TPU`)).status, 400);
   assert.equal(await count('quote'), quotesBefore + 2);
 
@@ -177,5 +178,5 @@ test('quotes are audited at most once per client every 15 seconds and marks once
   for (let i = 0; i < 2; i++) assert.equal((await fetch(`${origin}/api/portfolio`, { headers: { Cookie: cookie } })).status, 200);
   assert.equal(await count('mark'), marksBefore + 1);
   const [mark] = (await (await fetch(`${origin}/api/audit?kind=mark&limit=1`)).json()).entries;
-  assert.match(mark.summary, /^Mark · \d+ positions · net [+−]\$[\d,]+k · Ornn \d{4}-\d{2}-\d{2}$/);
+  assert.match(mark.summary, /^Mark · \d+ positions · net [+−]\$[\d,]+k · posted rates \d{4}-\d{2}-\d{2}$/);
 });

@@ -1,4 +1,8 @@
-import { demoPrices, priceDemoRequest } from './demo-model.js';
+import { checkDemoRequest, demoPrices } from './demo-model.js';
+import { offlineQuote } from './lib/booking/offline-quote.mjs';
+
+// The paper form never calls the server, so it prices in this browser with the engine on the sample posted rate.
+const priceDemoRequest = (request, now) => demoPrices(request, offlineQuote(checkDemoRequest(request, now), now));
 
 (() => {
   const form = document.getElementById('paper-order-form');
@@ -9,7 +13,7 @@ import { demoPrices, priceDemoRequest } from './demo-model.js';
   const message = document.getElementById('paper-message');
   const consent = document.getElementById('paper-confirm');
   const input = name => form.elements.namedItem(name);
-  const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+  const money = micro => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micro / 1e6);
   const date = iso => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(iso)) + ' UTC';
   let state = 'details';
   let quote = null;
@@ -31,9 +35,14 @@ import { demoPrices, priceDemoRequest } from './demo-model.js';
       else item.removeAttribute('aria-current');
     });
   }
+  const utc = value => value + (value.length === 16 ? ':00Z' : 'Z');
+  const readRequest = () => ({
+    gpuType: input('gpuType').value, gpuCount: Number(input('gpuCount').value), gpuHours: Number(input('gpuHours').value),
+    region: input('region').value.trim(), usageStartsAt: utc(input('usageStartsAt').value), usageEndsAt: utc(input('usageEndsAt').value),
+  });
   function updatePrices() {
     let prices;
-    try { prices = demoPrices(Number(input('gpuHours').value)); } catch { /* Invalid input has no price yet. */ }
+    try { prices = priceDemoRequest(readRequest(), Date.now()); } catch { /* Incomplete or invalid details have no price yet. */ }
     document.querySelectorAll('[data-paper-price]').forEach(element => { element.textContent = prices ? money(prices[element.dataset.paperPrice]) : '—'; });
   }
   function fillDetails(request) {
@@ -48,7 +57,8 @@ import { demoPrices, priceDemoRequest } from './demo-model.js';
     form.reset();
     quote = null;
     receipt = null;
-    const starts = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    // three days out, so the default claim-by (24 hours before the start) is still ahead
+    const starts = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
     starts.setUTCHours(12, 0, 0, 0);
     input('usageStartsAt').value = starts.toISOString().slice(0, 16);
     input('usageEndsAt').value = new Date(starts.getTime() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
@@ -65,11 +75,7 @@ import { demoPrices, priceDemoRequest } from './demo-model.js';
       invalid.focus();
       return;
     }
-    const utc = value => value + (value.length === 16 ? ':00Z' : 'Z');
-    const request = {
-      gpuType: input('gpuType').value, gpuCount: Number(input('gpuCount').value), gpuHours: Number(input('gpuHours').value),
-      region: input('region').value.trim(), usageStartsAt: utc(input('usageStartsAt').value), usageEndsAt: utc(input('usageEndsAt').value),
-    };
+    const request = readRequest();
     try {
       const issuedAt = Date.now();
       quote = { request, prices: priceDemoRequest(request, issuedAt), issuedAt, expiresAt: issuedAt + 15 * 60 * 1000 };

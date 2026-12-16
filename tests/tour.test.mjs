@@ -97,6 +97,19 @@ test('each console path maps to its own tour, and role-only tours stay with thei
   assert.equal(steps.tourFor('provider', { role: 'buyer' }), null);
   assert.equal(steps.tourFor('admin', { role: 'admin' }).key, 'admin');
   assert.equal(steps.tourFor('home').steps, steps.homeTour);
-  assert.equal(steps.lenderTour[1].title, 'Rent shock', 'a lender starts with the Lender view');
+  assert.equal(steps.lenderTour[1].title, 'Contracted fee income', 'a lender starts with the Lender view');
   for (const name of ['dashboard', 'lender', 'provider', 'admin', 'order', 'orders', 'offers', 'checkout']) assert.ok(steps.tourFor(name, { role: name === 'provider' || name === 'admin' ? name : 'buyer' }).links.length, `${name} Help links`);
+});
+
+test('no tour step describes the removed flows: reservation confirm, resale, the window average or index settlement', () => {
+  const removed = /confirm or decline|auto-confirm|reservation request|resell|resale|listing|\bbids?\b|window average|average (daily )?price|index price|settles on the/i;
+  for (const [name, list] of Object.entries(TOUR_EXPORTS)) {
+    for (const step of list) assert.doesNotMatch(`${step.title} ${step.body}`, removed, `${name}: ${step.title}`);
+  }
+  const order = steps.orderTour.map(s => s.target);
+  for (const target of ['#od-claim-box', '#od-transfer-box', '#od-usage-box', '#od-settle-box']) assert.ok(order.includes(target), target);
+  assert.ok(!order.some(t => /od-choice|od-list/.test(t)), 'no delivery choice or listing step');
+  assert.ok(steps.ordersTour.some(s => s.target === '#or-in-box'), 'the orders tour shows incoming transfers');
+  const provider = steps.providerTour.map(s => s.title);
+  for (const title of ['Advance tier', 'Exposure by day', 'Fee held and released']) assert.ok(provider.includes(title), title);
 });

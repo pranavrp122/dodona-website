@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server.mjs';
 import { fallbackHistory } from '../lib/prices.mjs';
-import { buildBoard, buildContractDetail } from '../lib/contracts.mjs';
+import { buildBoard, buildContractDetail, postedRateFor } from '../lib/contracts.mjs';
+import { standInFor } from '../lib/booking/stand-ins.mjs';
 import { demoConfirmation, ATTRIBUTION } from '../contracts-view.js';
 import samples from '../data/sample-contracts.json' with { type: 'json' };
 import { listen, close } from './fixture.mjs';
@@ -23,13 +24,25 @@ test('sample data has eight labelled contracts, two fleets, and some underwater 
   assert.equal(samples.fleets.length, 2);
   assert.ok(samples.contracts.every(c => c.note === 'Sample contract for demonstration. Parties and terms are illustrative.'));
   assert.ok(samples.contracts.filter(c => c.status === 'listed').every(c => Number.isFinite(c.askingCents)));
-  const board = buildBoard(fallbackHistory(), { today });
+  const board = buildBoard({ today });
   assert.ok(board.contracts.filter(c => c.valuation.centsOnDollar < 100).length >= 2);
   assert.ok(board.contracts.some(c => c.valuation.remainingHours < c.count * (Date.parse(c.end) - Date.parse(c.start)) / 3600000));
 });
 
+test('every contract and fleet is marked on the reference supplier’s posted rate, never the index', () => {
+  const board = buildBoard({ today });
+  for (const c of board.contracts) {
+    assert.equal(c.valuation.postedRate, postedRateFor(c.gpu, c.region), c.id);
+    assert.equal(c.valuation.postedRate, standInFor(c.gpu, c.region).rateMicro / 1e6, c.id);
+  }
+  for (const f of board.fleets) assert.equal(f.mark.postedRate, postedRateFor(f.gpu, 'US East'), f.id);
+  assert.deepEqual([board.prices.source, board.prices.asOf], ['supplier_posted', today]);
+  assert.doesNotMatch(JSON.stringify(board), /ornn|index-mark|"spot"|"vol"/i);
+  assert.throws(() => postedRateFor('TPU', 'US East'), /No posted rate/);
+});
+
 test('board totals agree with the contracts', () => {
-  const board = buildBoard(fallbackHistory(), { today });
+  const board = buildBoard({ today });
   const hours = board.contracts.reduce((sum, c) => sum + c.valuation.remainingHours, 0);
   assert.equal(board.kpis.remainingHours, hours);
   assert.equal(board.regions.reduce((sum, r) => sum + r.contracts, 0), 8);
@@ -41,7 +54,7 @@ test('GET /api/contracts and /api/contracts/<id> return valuations, history, and
   const origin = await app(t);
   const board = await (await fetch(origin + '/api/contracts')).json();
   assert.equal(board.contracts.length, 8);
-  assert.equal(board.methodVersion, 'v0.1-test');
+  assert.equal(board.methodVersion, 'posted-rate-v1');
   const id = board.contracts[0].id;
   const response = await fetch(origin + '/api/contracts/' + id);
   assert.equal(response.status, 200);
@@ -49,7 +62,8 @@ test('GET /api/contracts and /api/contracts/<id> return valuations, history, and
   assert.equal(detail.contract.id, id);
   assert.equal(detail.history.length, 90);
   assert.equal(detail.contract.valuation.inputs.today, today);
-  assert.deepEqual(detail, JSON.parse(JSON.stringify(buildContractDetail(id, fallbackHistory(), { today }))));
+  assert.deepEqual(detail, JSON.parse(JSON.stringify(buildContractDetail(id, { today }))));
+  assert.equal(detail.history.at(-1).date, today);
 });
 
 test('unknown or malformed contract ids return 404 JSON', async t => {

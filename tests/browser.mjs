@@ -5,6 +5,9 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../server.mjs';
 import { fixture, listen, close } from './fixture.mjs';
+import examples from '../data/examples.json' with { type: 'json' };
+
+const ex = examples.text;
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -35,12 +38,13 @@ try {
   check(await page.locator('meta[property="og:image"]').count() === 1, 'social-sharing image metadata');
   check((await page.request.get(preview + '/assets/social-card.png')).status() === 200, 'social-sharing image served');
   check(await page.locator('a[href="mailto:dodonamarkets@gmail.com"]').count() >= 1, 'owner-provided public contact');
-  check((await page.locator('.decision-grid').innerText()).includes('$320 total, or $80 less'), 'compute comparison includes the protection payment');
+  check((await page.locator('.decision-grid').innerText()).includes(`${ex['main.rise.total']} in all`), 'compute comparison includes the fee');
+  check((await page.locator('.decision-grid').innerText()).includes(`so you save ${ex['main.rise.saving']}`), 'the saving when the rate rises');
   check(await page.locator('.stage').count() === 3, 'three-step explanation');
-  check((await page.locator('.example-card').innerText()).includes('100 GPU-hours × $3.00 = $300'), 'illustrative exercise payment');
-  check((await page.locator('.example-card').innerText()).includes('$300 compute + $20 protection = $320 total'), 'compute cost includes protection');
-  check((await page.locator('.stage').last().innerText()).includes('receive usable compute access'), 'exercise leads to compute delivery');
-  check((await page.locator('.downside').innerText()).includes('the $20 protection payment is not refunded'), 'expiry cost explained');
+  check((await page.locator('.example-card').innerText()).includes(ex['main.fee_total']), 'the engine fee is shown');
+  check((await page.locator('#example').innerText()).includes(`as of ${ex.as_of}`), 'the as-of date is printed beside the figures');
+  check((await page.locator('.stage').last().innerText()).includes('receive compute access for the window'), 'claiming leads to compute delivery');
+  check((await page.locator('.downside').innerText()).includes(`the ${ex['main.fee_total']} fee is kept`), 'lapse cost explained');
   check(await page.evaluate(() => [...document.querySelectorAll('a[href^="#"]')].every(link => document.getElementById(link.getAttribute('href').slice(1)))), 'every CTA has a valid destination');
 
   // Audit-only context permits axe injection. The app's production CSP stays intact.
@@ -98,7 +102,7 @@ try {
   check(await page.getByRole('navigation', { name: 'On this page' }).isVisible(), 'mobile section menu is visible');
   check(await page.locator('.section-nav a').evaluateAll(links => links.every(link => link.getBoundingClientRect().height >= 44)), 'section links have readable touch targets');
   await page.locator('.section-nav a[href="#flexibility"]').click();
-  check(new URL(page.url()).hash === '#flexibility', 'mobile section menu reaches selling');
+  check(new URL(page.url()).hash === '#flexibility', 'mobile section menu reaches transfers');
   await page.goto(preview);
   await page.waitForFunction(() => document.querySelector('#form-message').dataset.state === 'unavailable');
   check(await page.locator('.hero .sheet > p,.hero .tile p').evaluateAll(elements => elements.every(element => parseFloat(getComputedStyle(element).fontSize) >= 14)), 'mobile hero descriptions are readable');
@@ -135,7 +139,7 @@ try {
   check(new URL(page.url()).hash === '#main', 'skip link reaches main content');
   await page.locator('.hero .text-link').click();
   check(new URL(page.url()).hash === '#how-it-works', 'secondary CTA reaches explanation');
-  for (const interest of ['Business hedging', 'Individual trading', 'Partnership']) {
+  for (const interest of ['Business budget', 'Personal project', 'Providing capacity']) {
     await page.locator(`[data-interest="${interest}"]`).click();
     check(await page.locator('#interest').inputValue() === interest, `audience CTA selects ${interest}`);
   }
@@ -156,7 +160,7 @@ try {
   check(await page.locator('#use-case').evaluate(element => element === document.activeElement), 'GPU-hours to use case keyboard order');
   await page.keyboard.press('Tab');
   check(await page.locator('#submit-button').evaluate(element => element === document.activeElement), 'honeypot excluded from keyboard order');
-  await page.locator('#interest').selectOption('Individual trading');
+  await page.locator('#interest').selectOption('Personal project');
   await page.locator('#use-case').fill('Testing compute budget protection.');
   await page.waitForTimeout(1600);
   f.state.delay = 350;
@@ -167,7 +171,7 @@ try {
   check(f.rows.size === 0, 'no success before storage confirmation');
   await page.waitForFunction(() => document.querySelector('#form-message').dataset.state === 'success');
   check(f.rows.size === 1, 'confirmed signup reaches test storage adapter');
-  check(f.rows.get('browser-verification@example.com').interest === 'Individual trading', 'interest persisted');
+  check(f.rows.get('browser-verification@example.com').interest === 'Individual trading', 'a new label is stored as the value the table allows');
   check(await page.locator('#email').inputValue() === '', 'successful form clears');
   f.state.delay = 0;
   await page.locator('#email').fill('BROWSER-verification@example.com');
@@ -197,7 +201,7 @@ try {
   check(f.rows.has('storage-failure@example.com'), 'retry succeeds after recovery');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('[data-interest="Partnership"]').click();
+  await page.locator('[data-interest="Providing capacity"]').click();
   await page.locator('#email').fill('mobile-verification@example.com');
   await page.locator('#submit-button').click();
   await page.waitForFunction(() => document.querySelector('#form-message').dataset.state === 'success');

@@ -3,13 +3,10 @@ import { escapeHtml, usd, perHour, gpuHours, cents, shortDate } from './contract
 
 export { escapeHtml, usd, perHour, gpuHours, cents, shortDate };
 
-export const RESALE_SPREAD = 0.1;
-export const RESALE_FEE = 0.01;
 export const PLACEHOLDER_PREMIUM = 0.1;
-export const LTV_WATCH = 0.6;
-export const LTV_BREACH = 0.75;
 export const HOURS_PER_MONTH = 720;
-export const FOOTER_LINE = 'Index data comes from the Ornn daily index, demonstration only; not licensed for commercial valuation. Dodona Value is an estimate, not an appraisal, offer or advice.';
+export const VALUE_LABEL = 'Model value (indicative, not a bid)';
+export const FOOTER_LINE = 'Rates are each supplier’s own posted rate for that GPU model and region. Model value is indicative and is not a bid, an appraisal, an offer or advice.';
 export const BANNER_LINE = 'Demo account · sample data · nothing here is a live price, order or account';
 
 const DAY_MS = 86400000;
@@ -18,7 +15,7 @@ const KIND_LABEL = { lock: 'Fixed price', call: 'Price cap', put: 'Price floor',
 const MINUS = '−';
 
 /* ---------- formatting ---------- */
-// Provenance tag beside a number: live (Ornn index), model (Dodona Value and arithmetic), sample (illustrative data), demo (simulated for the demo).
+// Provenance tag beside a number: model (model value and arithmetic), sample (illustrative data), demo (simulated for the demo).
 const TAG_TEXT = { demo: 'demo data' };
 export const tag = kind => `<span class="tag d-tag-${kind}">${TAG_TEXT[kind] || kind}</span>`;
 // Inline icon from the Lucide sprite at the top of dashboard.html.
@@ -31,7 +28,8 @@ export const percent = (x, digits = 0) => `${(x * 100).toFixed(digits)}%`;
 export const tone = v => (v == null || Math.abs(v) < 0.5 ? 'is-flat' : v > 0 ? 'is-gain' : 'is-loss');
 export const dayMonth = iso => { const d = new Date(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
 export const utcStamp = iso => `${shortDate(iso)}, ${new Date(iso).toISOString().slice(11, 16)} UTC`;
-export const deadlineOf = position => new Date(Date.parse(position.start) - DAY_MS).toISOString();
+// A cap's claim-by from its contract, or a day before the window when a position carries no contract.
+export const deadlineOf = position => position.contract?.claimBy ?? new Date(Date.parse(position.start) - DAY_MS).toISOString();
 export const roundTo = (value, step) => Math.round(value / step) * step;
 
 // "3–17 Nov 2026", "1 Dec 2026 – 31 Jan 2027" (UTC, inclusive of the last day).
@@ -45,39 +43,25 @@ export function windowLabel(start, end) {
 
 /* ---------- arithmetic shared by server and browser ---------- */
 
-// Caps settle on the average daily index over the window. Expected average if the index were `index` today:
-// the forward for the days still to come, blended by days with the average already printed inside the window.
-export function windowAverageAt(position, index) {
-  const v = position.valuation;
-  const forward = index * v.forwardFactor;
-  const w = v.windowAverage;
-  return w && w.realised != null ? w.realised * w.realisedWeight + forward * (1 - w.realisedWeight) : forward;
+// The rate an hour bills at if the supplier's posted rate were `rate`: the lower of the cap and the rate for a cap,
+// the cap for a fixed-strike cap (no lower-of), the fixed rate for a fixed price.
+export function billedAt(position, rate) {
+  if (position.kind === 'lock' || position.kind === 'offtake') return position.pricePerGpuHour;
+  if (position.valuation?.referenceType === 'fixed_strike') return position.pricePerGpuHour;
+  return Math.min(position.pricePerGpuHour, rate);
 }
 
-// Exercising a call at a given index. Deliver: take the hours, billed at the lower of the window average and the cap.
-// Resell: take delivery and sell the block on the board at a bid from today's index.
-export function exerciseQuote(position, index) {
-  const v = position.valuation;
-  const K = position.pricePerGpuHour;
-  const hours = v.remainingHours;
-  const regional = index * v.basis;
-  const average = windowAverageAt(position, index) * v.basis;
-  const bid = Math.max(regional * (position.utilisation ?? 1) - RESALE_SPREAD, 0);
-  const gross = Math.max(bid - K, 0) * hours;
-  const fee = gross * RESALE_FEE;
-  return { hours, regional, average, pay: Math.min(average, K) * hours, atAverage: average * hours, saving: (average - K) * hours, bid, gross, fee, net: gross - fee };
+// The remaining hours at posted rate `rate`: the billed rate, the bill, the bill with no cap, and the saving against no cap.
+export function rateOutcome(position, rate) {
+  const hours = position.valuation.remainingHours;
+  const billed = billedAt(position, rate);
+  return { rate, hours, billed, bill: billed * hours, uncapped: rate * hours, saving: (rate - billed) * hours };
 }
 
-// Intrinsic value of a call if the index were `index` today: max(Ā·b − K, 0) × hours × discount on the expected window average Ā.
-export function intrinsicAt(position, index) {
-  const v = position.valuation;
-  return Math.max(windowAverageAt(position, index) * v.basis - position.pricePerGpuHour, 0) * v.remainingHours * v.discountFactor;
-}
-
-// Provider selling a cap on idle hours: market-only revenue against premium plus (if used) the block rented at the cap.
-export function providerScenarios({ index, strike, premium, gpuHours: hours }) {
+// Provider selling a cap on idle hours: market-only revenue against the fee plus (if used) the block rented at the cap.
+export function providerScenarios({ rate, strike, premium, gpuHours: hours }) {
   return [['Quiet', 0.8, 0.5, false], ['Moderate', 1, 0.7, true], ['Spike', 1.15, 0.9, true]].map(([name, move, fill, used]) => {
-    const price = index * move;
+    const price = rate * move;
     const market = price * fill * hours;
     const income = premium * hours;
     const withCap = used ? strike * hours + income : market + income;
@@ -91,33 +75,22 @@ export function collar({ floor, putPremium, callPremium, gpuHours: hours, units 
   return { netPerHour, netTotal: netPerHour * hours, protectedPerMonth: floor * units * HOURS_PER_MONTH };
 }
 
-export const ltvStatus = ltv => (ltv < LTV_WATCH ? 'ok' : ltv < LTV_BREACH ? 'watch' : 'breach');
-
-// Fleet value under a rent shock (income scales with the index), with straight-line loan and value run-off for months to breach.
-export function fleetUnderShock(fleet, shock) {
-  const m = fleet.mark;
-  const value = m.fleetValue * (1 - shock);
-  const ltv = value > 0 ? fleet.loanBalance / value : Infinity;
-  let monthsToBreach = ltv >= LTV_BREACH ? 0 : null;
-  for (let month = 1; monthsToBreach === null && month < m.remainingLifeMonths; month++) {
-    const valueThen = value * (m.remainingLifeMonths - month) / m.remainingLifeMonths;
-    const balanceThen = fleet.loanBalance * Math.max(0, 1 - month / fleet.amortisationMonths);
-    if (balanceThen / valueThen >= LTV_BREACH) monthsToBreach = month;
-  }
-  return { value, ltv, status: ltvStatus(ltv), monthsToBreach };
-}
-
 /* ---------- ledger ---------- */
 
+const USED_WORD = { settled: 'Settled', lapsed: 'Lapsed', delivery_failed: 'Delivery failed', transferred: 'Transferred' };
+const contractStatus = position => position.contract?.status ?? position.orderStatus;
+
 export function statusText(position, today) {
-  if (position.phase === 'used') return { cls: 'used', text: `Used · saved about ${usd(position.used.saving)}` };
-  if (position.status === 'listed') return { cls: 'listed', text: `Listed at ${position.kind === 'offtake' ? cents(position.askingCents) : perHour(position.askingPerGpuHour) + '/GPU-h'}` };
+  if (position.phase === 'used') {
+    const word = USED_WORD[contractStatus(position)] || 'Used';
+    return { cls: 'used', text: contractStatus(position) === 'lapsed' ? `${word} · not claimed` : `${word} · saved about ${usd(position.used.saving)}` };
+  }
   if (position.phase === 'window') {
     const days = Math.max(1, Math.ceil((Date.parse(position.end) - Date.parse(today)) / DAY_MS));
     return { cls: 'window', text: `In window · ${days} day${days === 1 ? '' : 's'} left` };
   }
-  if (position.kind === 'offtake') return { cls: 'held', text: 'Held · offtake' };
-  return { cls: 'upcoming', text: `Upcoming · ${position.kind === 'call' ? 'exercise' : 'claim'} by ${dayMonth(deadlineOf(position))}` };
+  if (position.kind === 'call' && contractStatus(position) === 'booked') return { cls: 'upcoming', text: `Upcoming · claim by ${dayMonth(deadlineOf(position))}` };
+  return { cls: 'upcoming', text: `${position.kind === 'call' ? 'Claimed' : 'Upcoming'} · window opens ${dayMonth(position.start)}` };
 }
 
 // Status is always an icon plus a word, never colour alone.
@@ -126,27 +99,15 @@ const STATUS_LOOK = {
   ok: ['circle-check', 'success'], watch: ['triangle-alert', 'warning'], breach: ['circle-x', 'error'],
 };
 const TYPE_ICON = { call: 'arrow-up-to-line', put: 'arrow-down-to-line', lock: 'lock', offtake: 'package' };
-const CHOICE_OPEN = ['paid', 'reserving', 'reserved'];
 
 export const pill = (iconName, toneName, text) => `<span class="pill tone-${toneName}">${icon(iconName)}<span>${escapeHtml(text)}</span></span>`;
 export const statusPill = (cls, text) => pill(...(STATUS_LOOK[cls] || ['info', 'neutral']), text);
 export const typePill = kind => pill(TYPE_ICON[kind] || 'layers', 'neutral', kindLabel(kind));
 
-// Row and split-panel actions: one primary by status, the rest outlined; a third and later action goes under "More".
+// Row and split-panel actions: view the position, and open its order, where claims, cancellation and transfer to a named account live.
 export function positionActions(position) {
-  const view = { act: 'view', label: 'View', icon: 'eye' };
-  if (position.phase === 'used') return [{ ...view, primary: true }];
-  if (position.status === 'listed') {
-    if (position.bestBid) return [{ act: 'accept', label: 'Accept the bid', icon: 'check', primary: true }, { act: 'counter', label: 'Counter', icon: 'message-square' }, view];
-    return position.bestOfferCents ? [{ act: 'counter', label: 'Counter offer', icon: 'message-square', primary: true }, view] : [{ ...view, primary: true }];
-  }
-  // Demo platform orders: the delivery choice and listing stay open from payment until the window starts.
-  if (position.orderRef && !CHOICE_OPEN.includes(position.orderStatus)) return [{ ...view, primary: true }];
-  const list = { act: 'list', label: 'List for sale', icon: 'tag' };
-  if (position.kind === 'call' || position.kind === 'put') {
-    return [{ act: 'ex', mode: 'deliver', label: 'Exercise', icon: 'zap', primary: true }, list, { act: 'ex', mode: 'resell', label: 'Resell the hours', icon: 'zap' }, { ...view, label: 'View details' }];
-  }
-  return [{ ...view, primary: true }, list];
+  const view = { act: 'view', label: 'View', icon: 'eye', primary: true };
+  return position.orderRef ? [view, { act: 'order', label: 'Open the order', icon: 'receipt' }] : [view];
 }
 
 const actionAttrs = (a, id) => `data-act="${escapeHtml(a.act)}"${a.mode ? ` data-mode="${escapeHtml(a.mode)}"` : ''}${id ? ` data-pos="${escapeHtml(id)}"` : ''}${a.pressed == null ? '' : ` aria-pressed="${a.pressed}"`}${a.expanded == null ? '' : ` aria-expanded="${a.expanded}"`}`;
@@ -162,16 +123,23 @@ export function actionBar(actions, { id = '', menuId, label = 'More actions' } =
   return `<div class="c-acts">${inline}${more}</div>`;
 }
 
-// How far the expected window average sits on the paying side of the strike: above a cap, below a floor.
-export const optionGap = p => (p.kind === 'put' ? p.pricePerGpuHour - p.valuation.forwardAvg : p.valuation.moneyness);
+// How far the supplier's posted rate sits above the cap today (negative when the cap is not needed).
+export const optionGap = p => p.valuation.moneyness;
 export const isOption = p => p.kind === 'call' || p.kind === 'put';
 
 function moneyLine(position) {
   const m = optionGap(position);
-  const put = position.kind === 'put';
   return m > 0
-    ? `<span class="is-gain">window avg ${put ? MINUS : '+'}${perHour(m)} ${put ? 'under floor' : 'over cap'}</span>`
-    : `<span class="d-oom">window avg ${put ? '+' : MINUS}${perHour(-m)} · not needed yet</span>`;
+    ? `<span class="is-gain">posted +${perHour(m)} over cap</span>`
+    : `<span class="d-oom">posted ${MINUS}${perHour(-m)} · not needed yet</span>`;
+}
+
+// The value cell: model value for a cap; a fixed price carries no option, so it shows the posted rate against its price.
+function valueCell(position) {
+  const v = position.valuation;
+  if (position.phase === 'used') return '<td class="r d-num d-muted">n/a<span class="d-sub">window used</span></td>';
+  if (!isOption(position)) return `<td class="r d-num"><span class="d-muted">n/a</span><span class="d-sub ${tone((v.centsOnDollar ?? 100) - 100)}">${cents(v.centsOnDollar)} on the dollar</span></td>`;
+  return `<td class="r d-num"><span class="${optionGap(position) > 0 ? 'is-gain' : 'd-oom'}">${signedUsd(v.modelValue)}</span><span class="d-sub">${perHour(v.optionLegPerGpuHour ?? 0)}/GPU-h option leg</span></td>`;
 }
 
 export function ledgerRow(position, { selected = false, today } = {}) {
@@ -180,17 +148,14 @@ export function ledgerRow(position, { selected = false, today } = {}) {
   const used = position.phase === 'used';
   const status = statusText(position, today);
   const id = escapeHtml(position.id);
-  const valueCell = used
-    ? '<td class="r d-num d-muted">n/a<span class="d-sub">window used</span></td>'
-    : `<td class="r d-num"><span class="${call ? (optionGap(position) > 0 ? 'is-gain' : 'd-oom') : tone(v.value)}">${signedUsd(v.value)}</span><span class="d-sub">${signedUsd(v.low)} to ${signedUsd(v.high)}</span>${call ? '' : `<span class="d-sub ${tone(v.centsOnDollar - 100)}">${cents(v.centsOnDollar)} on the dollar</span>`}</td>`;
   return `<tr data-row="${id}" tabindex="0" aria-selected="${selected}">
     <td><div class="d-pos"><span class="d-gpu d-gpu-${escapeHtml(position.gpu)}">${escapeHtml(position.gpu)}</span><div>
       <span class="d-pos-l">${escapeHtml(position.count.toLocaleString('en-US'))} ${escapeHtml(position.gpu)} · ${escapeHtml(windowLabel(position.start, position.end))}</span>
       <span class="d-pos-s">${id} · ${escapeHtml(position.region)}</span></div></div></td>
     <td>${typePill(position.kind)}</td>
     <td class="r d-num">${used ? '—' : escapeHtml(gpuHours(v.remainingHours))}</td>
-    <td class="r d-num">${perHour(position.pricePerGpuHour)}${call ? ' cap' : ''}<span class="d-sub">index ${perHour(v.spot * v.basis)}</span>${call && !used ? `<span class="d-sub">${moneyLine(position)}</span>` : ''}</td>
-    ${valueCell}
+    <td class="r d-num">${perHour(position.pricePerGpuHour)}${call ? ' cap' : ''}<span class="d-sub">posted ${perHour(v.postedRate)}</span>${call && !used ? `<span class="d-sub">${moneyLine(position)}</span>` : ''}</td>
+    ${valueCell(position)}
     <td>${statusPill(status.cls, status.text)}${position.warning ? `<span class="d-warn-pill">${icon('triangle-alert')}${escapeHtml(position.warning)}</span>` : ''}</td>
     <td class="c-act-cell">${actionBar(positionActions(position), { id: position.id, menuId: `d-menu-${position.id}`, label: `More actions for ${position.id}` })}</td>
   </tr>`;
@@ -204,7 +169,9 @@ export function positionSummary(portfolio) {
   return portfolio.positions.map(p => {
     const status = statusText(p, portfolio.asOf);
     const used = p.phase === 'used';
-    const value = used ? `<span class="d-muted">${escapeHtml(signedUsd(p.used.saving))} saved</span>` : `<span class="${isOption(p) ? (optionGap(p) > 0 ? 'is-gain' : 'd-oom') : tone(p.valuation.value)}">${escapeHtml(signedUsd(p.valuation.value))}</span>`;
+    const value = used ? `<span class="d-muted">${escapeHtml(signedUsd(p.used.saving))} saved</span>`
+      : isOption(p) ? `<span class="${optionGap(p) > 0 ? 'is-gain' : 'd-oom'}">${escapeHtml(signedUsd(p.valuation.modelValue))}</span>`
+        : `<span class="${tone((p.valuation.centsOnDollar ?? 100) - 100)}">${escapeHtml(cents(p.valuation.centsOnDollar))}</span>`;
     return `<li><a class="c-mini-row" href="#positions/${escapeHtml(p.id)}"><span class="d-gpu d-gpu-${escapeHtml(p.gpu)}">${escapeHtml(p.gpu)}</span>
       <span class="c-mini-main"><span class="d-pos-l">${escapeHtml(p.count.toLocaleString('en-US'))} ${escapeHtml(p.gpu)} · ${escapeHtml(kindLabel(p.kind))}</span>${statusPill(status.cls, status.text)}</span>
       <span class="c-mini-val d-num">${value}</span>${icon('arrow-right', 'c-mini-go')}</a></li>`;
@@ -236,26 +203,24 @@ export const windowProgress = (positions, asOf) => positions.filter(p => p.phase
   return { id: p.id, gpu: p.gpu, count: p.count, share: Math.min(Math.max((noonOf(asOf) - start) / (end - start), 0), 1) };
 });
 
-// Saving against the index on finished windows (from the daily index) and on hours already used in open windows (today's index).
-export function savingsToDate(positions, asOf) {
-  const rows = positions.filter(p => p.phase === 'used' || p.phase === 'window').map(p => {
-    if (p.phase === 'used') return { id: p.id, gpu: p.gpu, count: p.count, kind: p.kind, saving: p.used.saving, basis: 'Window finished · daily index' };
-    const hours = p.count * Math.max(0, noonOf(asOf) - Date.parse(p.start)) / HOUR_MS;
-    const gap = isOption(p) ? optionGap(p) : p.valuation.spot * p.valuation.basis - p.pricePerGpuHour;
-    return { id: p.id, gpu: p.gpu, count: p.count, kind: p.kind, saving: (isOption(p) ? Math.max(gap, 0) : gap) * hours, basis: isOption(p) ? 'In window · hours used so far at the expected window average' : "In window · hours used so far at today's index" };
-  });
+// Saving against no cap on delivered hours: each hour made available, at that hour's posted rate less the rate it billed at.
+export function savingsToDate(positions) {
+  const rows = positions.filter(p => p.phase === 'used' || p.phase === 'window').map(p => ({
+    id: p.id, gpu: p.gpu, count: p.count, kind: p.kind, saving: p.phase === 'used' ? p.used.saving : p.valuation.savingToDate,
+    basis: p.phase === 'used' ? 'Window finished · each hour at its posted rate' : 'In window · hours delivered so far, each at its posted rate',
+  }));
   return { rows, total: sumOf(rows, r => r.saving) };
 }
 
-// Dated events in the next `days`: exercise and claim deadlines, windows opening and closing.
+// Dated events in the next `days`: claim-by deadlines on caps not yet claimed, windows opening and closing.
 export function upcomingEvents(positions, asOf, days = 30) {
   const from = noonOf(asOf);
   const to = from + days * DAY_MS;
   const events = [];
   for (const p of positions.filter(x => x.phase !== 'used')) {
     const name = `${p.count.toLocaleString('en-US')} ${p.gpu} ${kindLabel(p.kind).toLowerCase()}`;
-    if (p.phase === 'upcoming' && p.kind !== 'offtake' && p.status !== 'listed') {
-      events.push({ at: deadlineOf(p), id: p.id, icon: 'clock', tone: 'warning', text: `${p.kind === 'call' ? 'Exercise' : 'Claim'} deadline · ${name}` });
+    if (p.phase === 'upcoming' && p.kind === 'call' && contractStatus(p) === 'booked') {
+      events.push({ at: deadlineOf(p), id: p.id, icon: 'clock', tone: 'warning', text: `Claim-by deadline · ${name}` });
     }
     if (p.phase === 'upcoming') events.push({ at: p.start, id: p.id, icon: 'circle-play', tone: 'info', text: `Window opens · ${name}` });
     events.push({ at: p.end, id: p.id, icon: 'flag', tone: 'neutral', text: `Window closes · ${name}` });
@@ -263,18 +228,18 @@ export function upcomingEvents(positions, asOf, days = 30) {
   return events.filter(e => Date.parse(e.at) >= from && Date.parse(e.at) <= to).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-// Premiums by month of purchase. Fixed prices carry no premium and nothing to pay up front; the platform share sits inside a cap's premium.
+// Cap fees by month of purchase, with Dodona's share from the contract. A fixed price takes a deposit, not a fee.
 export function billingMonths(positions, asOf) {
   const months = new Map();
   for (const p of positions.filter(x => x.kind === 'call' && x.boughtOn)) {
     const month = p.boughtOn.slice(0, 7);
-    const row = months.get(month) || { month, premiums: 0, positions: [] };
-    months.set(month, { ...row, premiums: row.premiums + p.valuation.premiumPaid, positions: [...row.positions, p.id] });
+    const row = months.get(month) || { month, fees: 0, platformFee: 0, positions: [] };
+    const platform = p.contract?.platformFee ?? p.valuation.premiumPaid * PLATFORM_SHARE;
+    months.set(month, { ...row, fees: row.fees + p.valuation.premiumPaid, platformFee: row.platformFee + platform, positions: [...row.positions, p.id] });
   }
   const current = asOf.slice(0, 7);
   return [...months.values()].sort((a, b) => b.month.localeCompare(a.month)).map(row => ({
-    ...row, id: `INV-${row.month.replace('-', '')}`, platformFee: row.premiums * PLATFORM_SHARE, total: row.premiums,
-    status: row.month < current ? 'paid' : 'due',
+    ...row, id: `INV-${row.month.replace('-', '')}`, total: row.fees, status: row.month < current ? 'paid' : 'due',
   }));
 }
 
@@ -292,8 +257,8 @@ export function coveragePanel(positions, asOf) {
   const rows = [30, 90].map(days => coverage(positions, asOf, days)).map(c => `<div class="c-cov-row">
       <div class="c-cov-top"><span>Next ${c.days} days</span><b>${pct(Math.min(c.share, 9.99))} covered</b></div>${bar(c)}
       <p class="fine">${escapeHtml(gpuHours(c.fixed + c.capped))} committed of ${escapeHtml(gpuHours(c.planned))} planned · ${c.excess
-        ? escapeHtml(`${gpuHours(c.excess)} more than planned, worth listing`)
-        : escapeHtml(`${gpuHours(c.open)} open to the index`)}</p></div>`).join('');
+        ? escapeHtml(`${gpuHours(c.excess)} more than planned, which a transfer can pass on`)
+        : escapeHtml(`${gpuHours(c.open)} open, at whatever suppliers post`)}</p></div>`).join('');
   const use = windowProgress(positions, asOf).map(w => `<div class="c-use-row"><span>${escapeHtml(w.id)} · ${escapeHtml(`${w.count} ${w.gpu}`)}</span><div class="c-bar" role="img" aria-label="${pct(w.share)} of the window used"><i data-w="${(w.share * 100).toFixed(1)}"></i></div><b class="d-num">${pct(w.share)}</b></div>`).join('');
   return `<div class="c-cov">${rows}
     <ul class="c-key"><li><i class="is-fixed"></i>Fixed price and offtake</li><li><i class="is-cap"></i>Price cap</li><li><i class="is-open"></i>Open</li></ul>
@@ -302,12 +267,12 @@ export function coveragePanel(positions, asOf) {
 }
 
 export function savingsPanel(positions, asOf, netValue) {
-  const s = savingsToDate(positions, asOf);
+  const s = savingsToDate(positions);
   const rows = s.rows.map(r => `<li><span>${escapeHtml(`${r.id} · ${positionName(r)}`)}<small>${escapeHtml(r.basis)}</small></span><span class="${tone(r.saving)}">${escapeHtml(signedUsd(r.saving))}</span></li>`).join('');
   return `<p class="c-big-num ${tone(s.total)}">${escapeHtml(signedUsd(s.total))}</p>
-    <p class="fine">Saved against the index on finished windows and on hours already used ${tag('model')}</p>
+    <p class="fine">Saved against no cap on delivered hours ${tag('model')}</p>
     <ul class="c-list">${rows || '<li><span>No windows have started yet.</span><span></span></li>'}</ul>
-    <p class="c-note">Still to come on open positions: <b class="${tone(netValue)}">${escapeHtml(signedUsd(netValue))}</b> of Dodona Value. In-window figures use today's index, not each day's.</p>`;
+    <p class="c-note">Still to come on open caps <b class="${tone(netValue)}">${escapeHtml(signedUsd(netValue))}</b> of model value, indicative and not a bid. A fixed price saves when the posted rate is above it and costs more when it is below.</p>`;
 }
 
 export function upcomingPanel(positions, asOf) {
@@ -329,20 +294,20 @@ export function billingPanel(positions, asOf) {
   const byMonth = new Map(invoices.map(row => [row.month, row]));
   const top = Math.max(1, ...invoices.map(row => row.total));
   const bars = months.map(m => { const total = byMonth.get(m)?.total || 0; return `<div><span>${total ? escapeHtml(short(total)) : ''}</span><i data-h="${(total / top * 100).toFixed(1)}"></i></div>`; }).join('');
-  const rows = invoices.map(row => `<tr><th scope="row">${escapeHtml(row.id)}</th><td>${escapeHtml(monthLabel(row.month))}</td><td class="r d-num">${escapeHtml(dollars(row.premiums))}</td><td class="r d-num">${escapeHtml(dollars(row.platformFee))}</td><td class="r d-num">${escapeHtml(dollars(row.total))}</td>
+  const rows = invoices.map(row => `<tr><th scope="row">${escapeHtml(row.id)}</th><td>${escapeHtml(monthLabel(row.month))}</td><td class="r d-num">${escapeHtml(dollars(row.fees))}</td><td class="r d-num">${escapeHtml(dollars(row.platformFee))}</td><td class="r d-num">${escapeHtml(dollars(row.total))}</td>
     <td>${row.status === 'paid' ? pill('circle-check', 'success', 'Paid') : pill('clock', 'warning', 'Due')}</td>
     <td><button type="button" class="btn btn-sm btn-icon" data-toast="Invoice ${escapeHtml(row.id)} is on its way to your inbox." aria-label="${escapeHtml(`Download ${row.id}`)}">${icon('download')}</button></td></tr>`).join('');
-  return `<div class="c-billing"><div><p class="eyebrow">Premiums by month</p><div class="c-bars" role="img" aria-label="Monthly totals for the last six months">${bars}</div>
+  return `<div class="c-billing"><div><p class="eyebrow">Fees by month</p><div class="c-bars" role="img" aria-label="Monthly totals for the last six months">${bars}</div>
       <div class="c-bars-x">${months.map(m => `<span>${MONTHS[Number(m.slice(5, 7)) - 1]}</span>`).join('')}</div></div>
-    <div class="d-scroll"><table class="d-table"><caption class="visually-hidden">Invoices</caption><thead><tr><th scope="col">Invoice</th><th scope="col">Month</th><th scope="col" class="r">Premiums</th><th scope="col" class="r">of which platform fee</th><th scope="col" class="r">Total</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Download</span></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="7" class="d-muted">No premiums yet.</td></tr>'}</tbody></table></div></div>
-    <p class="c-note">${tag('demo')} Dodona's platform fee is ${Math.round(PLATFORM_SHARE * 100)}% of the cap premium, shown inside it. Fixed prices carry no premium and nothing to pay up front. Paid by ACH, no card fees; Dodona never holds funds.</p>`;
+    <div class="d-scroll"><table class="d-table"><caption class="visually-hidden">Invoices</caption><thead><tr><th scope="col">Invoice</th><th scope="col">Month</th><th scope="col" class="r">Fees</th><th scope="col" class="r">of which Dodona's share</th><th scope="col" class="r">Total</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Download</span></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" class="d-muted">No fees yet.</td></tr>'}</tbody></table></div></div>
+    <p class="c-note">${tag('demo')} You pay one fee, and Dodona's share comes out of what the supplier receives. The fee is held and released to the supplier as the contract runs, and it is non-refundable unless the contract's schedule says otherwise. A fixed price takes a deposit instead of a fee. Dodona never holds funds.</p>`;
 }
 
 // Severity icon per alert: move arrow, deadline clock, offer, warning triangle, error, info circle.
 export function alertLook(alert) {
   const toneOf = { gain: 'success', loss: 'error', warn: 'warning', offer: 'accent', info: 'info' }[alert.severity] || 'neutral';
-  if (alert.kind === 'Index move') return [alert.severity === 'loss' ? 'trending-down' : 'trending-up', toneOf];
+  if (alert.kind === 'Rate move') return [alert.severity === 'loss' ? 'trending-down' : 'trending-up', toneOf];
   if (alert.kind === 'Deadline') return ['clock', toneOf];
   if (alert.kind === 'Offer') return ['message-square', toneOf];
   return [{ loss: 'circle-x', warn: 'triangle-alert', gain: 'circle-check' }[alert.severity] || 'info', toneOf];
@@ -351,11 +316,11 @@ export function alertLook(alert) {
 export function kpiRows(kpis) {
   const next = kpis.nextDeadline;
   const rows = [
-    ['Remaining committed cost', usd(kpis.remainingCommittedCost), `Fixed prices and offtakes · plus ${usd(kpis.optionalAtStrike)} optional at cap prices`, 'sample'],
-    ['Premiums paid', usd(kpis.premiumsPaid), `${kpis.callCount} price caps · paid to the provider`, 'model'],
+    ['Remaining committed cost', usd(kpis.remainingCommittedCost), `Fixed prices and claimed caps, take-or-pay · plus ${usd(kpis.optionalAtStrike)} unclaimed at cap prices`, 'sample'],
+    ['Fees paid', usd(kpis.feesPaid), `${kpis.callCount} open price caps · held, then released to the supplier`, 'model'],
     ['GPU-hours remaining', gpuHours(kpis.gpuHoursRemaining), `${kpis.openPositions} open positions`, 'sample'],
-    ['Net Dodona Value', signedUsd(kpis.netValue), `${signedUsd(kpis.change.d7)} this week`, 'model'],
-    ['Average, cents on the dollar', cents(kpis.centsOnDollar), 'Fixed prices and offtakes · above 100 = below market', 'model'],
+    [VALUE_LABEL, signedUsd(kpis.netValue), `${signedUsd(kpis.change.d7)} this week`, 'model'],
+    ['Fixed prices, cents on the dollar', cents(kpis.centsOnDollar), 'Posted rate over your fixed price · above 100 = below the posted rate', 'model'],
     ['Next deadline', next ? dayMonth(next.date) : 'None', next ? `${next.action} ${next.label} · ${next.days} days` : 'Nothing to claim'],
   ];
   return rows.map(([term, value, note, kind]) => `<div class="d-kpi"><dt>${escapeHtml(term)}${kind ? ' ' + tag(kind) : ''}</dt><dd>${escapeHtml(value)}<small>${escapeHtml(note)}</small></dd></div>`).join('');
@@ -365,9 +330,11 @@ export const changeChips = change => [['1D', change.d1], ['7D', change.d7], ['30
   .map(([k, v]) => `<span class="d-chip"><b>${k}</b><span class="${tone(v)}">${escapeHtml(signedUsd(v))}</span></span>`).join('');
 
 export function pricesLine(prices, methodVersion) {
-  const state = prices.live ? tag('live') : '<span class="tag">cached</span>';
-  return `Ornn daily index as of ${escapeHtml(shortDate(prices.asOf))} ${state} · method ${escapeHtml(methodVersion)}`;
+  return `Supplier posted rates as of ${escapeHtml(shortDate(prices.asOf))} · model ${escapeHtml(methodVersion)}`;
 }
+
+// The hero's second figure: fixed prices against the posted rate, in cents on the dollar.
+export const centsLine = centsOnDollar => (centsOnDollar == null ? 'No fixed prices held' : `${cents(centsOnDollar)} on fixed prices`);
 
 /* ---------- chart ranges ---------- */
 const SHORT_RANGE_POINTS = 45;
@@ -410,10 +377,10 @@ export function rangeCaption(r) {
 
 export const rangeChip = (label, value) => `<span class="d-chip"><b>${escapeHtml(label)}</b><span class="${tone(value)}">${escapeHtml(signedUsd(value))}</span></span>`;
 
-/* ---------- what-if payoff on the window average ---------- */
+/* ---------- what-if on the supplier's posted rate ---------- */
 
-// Result at window average `avg`. Cap: payoff max(avg − K, 0) × hours, never below zero; net subtracts the premium paid
-// and goes down to −premium. Floor: the mirror, max(K − avg, 0). Fixed price: saving (avg − K) × hours, negative below K.
+// Result at posted rate `avg`. Cap: the saving against no cap, max(rate − K, 0) × hours, never below zero; net subtracts
+// the fee paid and goes down to −fee. Floor: the mirror, max(K − rate, 0). Fixed price: (rate − K) × hours, negative below K.
 export function payoffAt(kind, avg, { strike, hours, premiumPaid = 0 }) {
   if (kind === 'lock' || kind === 'offtake') { const saving = (avg - strike) * hours; return { payoff: saving, net: saving }; }
   const gap = kind === 'put' ? Math.max(strike - avg, 0) : Math.max(avg - strike, 0);
@@ -423,11 +390,11 @@ export function payoffAt(kind, avg, { strike, hours, premiumPaid = 0 }) {
 export const payoffBreakEven = (kind, strike, premiumPerHour = 0) => (kind === 'put' ? strike - premiumPerHour : kind === 'call' ? strike + premiumPerHour : strike);
 
 function payoffLabel(kind, { strike, premiumPaid, be, lo, hi, first, last }) {
-  if (kind === 'lock' || kind === 'offtake') return `Saving against the window average, from ${usd(first)} at ${perHour(lo)} to ${usd(last)} at ${perHour(hi)}; negative below the fixed price ${perHour(strike)}.`;
-  return `${kind === 'put' ? 'Floor' : 'Cap'} payoff, never below zero, and the net result after the ${usd(premiumPaid)} premium, down to ${usd(-premiumPaid)}. Break-even at a window average of ${perHour(be)}.`;
+  if (kind === 'lock' || kind === 'offtake') return `Saving against the posted rate, from ${usd(first)} at ${perHour(lo)} to ${usd(last)} at ${perHour(hi)}, negative below the fixed price ${perHour(strike)}.`;
+  return `${kind === 'put' ? 'Floor' : 'Cap'} saving against no cap, never below zero, and the net result after the ${usd(premiumPaid)} fee, down to ${usd(-premiumPaid)}. Break-even at a posted rate of ${perHour(be)}.`;
 }
 
-// Payoff and net lines against the window average, the break-even marked, the current slider value as a cross-hair.
+// Saving and net lines against the posted rate, the break-even marked, the current slider value as a cross-hair.
 export function payoffChart({ kind, strike, hours, premiumPaid, premiumPerHour, current, lo, hi, width = 560, height = 210 }) {
   const fixed = kind === 'lock' || kind === 'offtake';
   const [left, right, top, bottom] = [64, 14, 14, 38];
@@ -447,7 +414,7 @@ export function payoffChart({ kind, strike, hours, premiumPaid, premiumPerHour, 
   const label = payoffLabel(kind, { strike, premiumPaid, be, lo, hi, first: pts[0].net, last: pts.at(-1).net });
   return `<svg class="p-payoff" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(label)}">
     ${lossZone}${grid}<line class="d-zero" x1="${left}" x2="${width - right}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}"/>${xTicks}
-    <text class="d-axis" x="${((left + width - right) / 2).toFixed(1)}" y="${height - 4}" text-anchor="middle">window average, $ per GPU-hour</text>
+    <text class="d-axis" x="${((left + width - right) / 2).toFixed(1)}" y="${height - 4}" text-anchor="middle">posted rate, $ per GPU-hour</text>
     ${beLine}${lines.map(([key, cls]) => `<path class="d-line ${cls}" d="${path(key)}"/>`).join('')}
     <line class="p-cur" x1="${x(current).toFixed(1)}" x2="${x(current).toFixed(1)}" y1="${top}" y2="${height - bottom}"/>
     ${lines.map(([key, cls]) => `<circle class="p-cur-dot ${cls}" cx="${x(current).toFixed(1)}" cy="${y(now[key]).toFixed(1)}" r="4.5"/>`).join('')}
@@ -504,16 +471,16 @@ export function lineChart(points, { lines, band, zeroArea = false, label, width 
 export function portfolioChart(history) {
   const last = history.at(-1);
   return lineChart(history, {
-    lines: [{ key: 'marketValue', cls: 'is-market', label: 'Market value of your hours' }, { key: 'committedCost', cls: 'is-cost', label: 'Committed cost' }],
+    lines: [{ key: 'marketValue', cls: 'is-market', label: 'Your remaining hours at the posted rate' }, { key: 'committedCost', cls: 'is-cost', label: 'Your remaining hours at your billed rates' }],
     band: { upper: 'marketValue', lower: 'committedCost' },
-    label: `Last ${history.length} days. Market value of your remaining hours ${usd(last?.marketValue)} against committed cost ${usd(last?.committedCost)} today; the gap is your Dodona Value.`,
+    label: `Last ${history.length} days. Your remaining hours cost ${usd(last?.marketValue)} at the posted rate and ${usd(last?.committedCost)} at your billed rates today. The gap is what your contracts save at that rate.`,
   });
 }
 
 export function positionChart(position) {
   const last = position.history.at(-1);
   return lineChart(position.history, {
-    lines: [{ key: 'value', cls: 'is-market', label: 'Dodona Value' }], zeroArea: true, includeZero: true, height: 190,
-    label: `Dodona Value of ${position.id} over the last ${position.history.length} days, ${signedUsd(last?.value)} today.`,
+    lines: [{ key: 'value', cls: 'is-market', label: 'Model value' }], zeroArea: true, includeZero: true, height: 190,
+    label: `Model value of ${position.id} over the last ${position.history.length} days, ${signedUsd(last?.value)} today, indicative and not a bid.`,
   });
 }

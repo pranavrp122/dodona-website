@@ -31,6 +31,10 @@ const dialogOpen = page => page.waitForFunction(() => document.getElementById('c
 const setDate = async (page, id, value) => { await page.locator('#' + id).fill(value); await page.locator('#' + id).dispatchEvent('change'); };
 const plusDays = (date, days) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 const prices = JSON.parse(await readFile(new URL('../data/ornn-index.json', import.meta.url), 'utf8'));
+// the stand-in supplier's sample posted rate for a GPU in US East, which every quote is priced on
+const samples = JSON.parse(await readFile(new URL('../data/sample-posted-rates.json', import.meta.url), 'utf8'));
+const posted = gpu => samples.rates.find(r => r.gpu_model === gpu && r.region === 'US East').rate_usd;
+const noIndex = 'The index history shows when the live site answers. Quotes do not use it.';
 const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, reducedMotion: 'reduce', timezoneId: 'UTC' });
 const page = await context.newPage();
 watch(page);
@@ -38,9 +42,9 @@ try {
   await mkdir(new URL('../artifacts/', import.meta.url), { recursive: true });
   await page.goto(origin + '/#paper-order');
   await ready(page);
-  await page.waitForFunction(() => /cached|live/.test(document.getElementById('co-asof').textContent));
+  await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
-  check(/· (cached|live)\.$/.test(await page.locator('#co-asof').innerText()), 'prices from /api/prices are labelled with their source');
+  check((await page.locator('#co-q-source').innerText()).includes('on the supplier’s posted rate') && await page.locator('#co-asof').innerText() === noIndex, 'prices are labelled as the supplier’s posted rate, and no index history shows while its display is off');
 
   // Default quote: 8 GPUs for one week from the next Monday 09:00 in the viewer's zone.
   check(await page.locator('#co-tz').inputValue() === 'UTC', 'time zone defaults to the viewer zone');
@@ -49,22 +53,42 @@ try {
   check(await page.locator('#co-q-hours').innerText() === '1,344', 'GPU-hours multiply GPUs by window hours');
   const price = Number((await page.locator('#co-q-price').innerText()).match(/[\d.]+/)[0]);
   check(await page.locator('#co-q-price-l').innerText() === 'Cap price' && await page.locator('#co-q-total-l').innerText() === 'All-in, at most', 'the calculator prices a cap by default');
-  check((await page.locator('#co-q-source').innerText()).includes('pricing v0'), 'quote is labelled as priced by the engine');
+  check((await page.locator('#co-q-source').innerText()).includes('pricing v1'), 'quote is labelled as priced by the engine');
+  check(price === posted('H100'), 'the default cap is the supplier’s posted rate');
   const fee = await money(page, 'co-q-fee'), upfront = await money(page, 'co-q-upfront'), compute = await money(page, 'co-q-compute');
   check(fee > 0 && cents(upfront, fee), 'the cap fee is what you pay now');
+  check(Math.abs(await money(page, 'co-q-capfee') + await money(page, 'co-q-reserve') - fee) <= 0.011, 'price cap and capacity reservation add up to the fee');
+  check((await page.locator('#co-q-warn').innerText()).includes('not yet calibrated'), 'the placeholder warning is shown in plain words');
+  check(await page.locator('[data-claim]').count() === 4 && await page.locator('[data-claim="3"]').getAttribute('aria-pressed') === 'true', 'claim-by presets with 3 days before selected');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-claim] small')].every(s => s.textContent.startsWith('$') || s.textContent === 'passed'));
+  check(await page.locator('[data-claim]').evaluateAll(chips => chips.every(chip => chip.disabled === (chip.querySelector('small').textContent === 'passed'))), 'presets already past are disabled');
+  check(cents(Number((await page.locator('[data-claim="3"] small').innerText()).replace(/[$,]/g, '')), fee), 'the selected preset shows the quoted fee');
+  // a window three weeks out leaves every preset open
+  const defaultStart = await page.locator('#co-start-d').inputValue();
+  await setDate(page, 'co-start-d', plusDays(await page.evaluate(() => new Date().toISOString().slice(0, 10)), 21));
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-claim] small')].every(s => s.textContent.startsWith('$')));
+  const claimFee = async d => Number((await page.locator(`[data-claim="${d}"] small`).innerText()).replace(/[$,]/g, ''));
+  check(await claimFee(14) < await claimFee(7) && await claimFee(7) < await claimFee(3) && await claimFee(3) < await claimFee(1), 'each claim-by preset shows its fee, lower when earlier');
+  await page.locator('[data-claim="7"]').click();
+  await page.waitForFunction(() => document.getElementById('co-q-fee').textContent === document.querySelector('[data-claim="7"] small').textContent);
+  check(await page.locator('[data-claim="7"]').getAttribute('aria-pressed') === 'true', 'a claim-by preset can be chosen');
+  await page.locator('[data-claim="3"]').click();
+  await setDate(page, 'co-start-d', defaultStart);
+  await ready(page);
   check(cents(compute, price * 1344), 'cost if used is the cap price times GPU-hours');
   check(cents(await money(page, 'co-q-total'), upfront + compute), 'all-in adds pay now and cost if used');
   check(await page.locator('#co-q-be-row').isVisible(), 'a cap shows its break-even line');
   check(await page.locator('[data-kind]').count() === 0, 'there is no fixed-price option');
-  check(await page.locator('#co-fee-tag').innerText() === 'model · v0' && /^(live|cached)$/.test(await page.locator('#co-price-tag').innerText()), 'fee and index price carry model and source tags');
+  check(await page.locator('#co-fee-tag').innerText() === 'model · v1' && await page.locator('#co-price-tag').isHidden(), 'the fee carries its model tag, and no index source tag shows without index history');
   check((await page.locator('#co-win-local').innerText()).includes('Mon') && (await page.locator('#co-win-utc').innerText()).startsWith('UTC '), 'window shows local time and UTC');
   check(await page.locator('.co-timeline li').count() === 4 && !(await page.locator('#co-t-claim').innerText()).includes('—'), 'key-dates timeline is filled in');
   check(await page.locator('#co-buy').isEnabled(), 'valid quote can be bought');
 
   // GPU tabs, chart, and quantity.
-  check(await page.locator('.co-tab').count() === 5, 'five GPU tabs');
-  check(await page.locator('.co-tab svg path').evaluateAll(paths => paths.every(path => path.getAttribute('d').startsWith('M'))), 'every tab has a sparkline');
-  check(await page.locator('#co-svg path').count() >= 1 && await page.locator('#co-s-high').innerText() !== '', 'chart and tiles render');
+  check(await page.locator('.co-tab').count() === 4, 'one tab per GPU a supplier posts a rate for');
+  check((await page.locator('.co-tab[data-gpu="H100"] .co-tab-price').innerText()).startsWith('$' + posted('H100')), 'tabs show the supplier’s posted rate');
+  check(await page.locator('.co-tab svg path').evaluateAll(paths => paths.every(path => !path.getAttribute('d'))), 'no tab draws a sparkline while the index display is off');
+  check(await page.locator('#co-svg path').count() === 0 && await page.locator('#co-s-high').innerText() === '—', 'the chart and its tiles stay empty while the index display is off');
   await page.locator('.co-tab[data-gpu="H200"]').click();
   check(await page.locator('#co-quote-title').innerText() === 'H200 · Price cap' && (await page.locator('#co-chart-title').innerText()).startsWith('H200'), 'tab switches the quote and chart');
   check(await page.locator('.co-tab[data-gpu="H200"]').getAttribute('aria-pressed') === 'true', 'selected tab is pressed');
@@ -85,11 +109,10 @@ try {
   await page.locator('[data-preset="7"]').click();
 
   // Cap price.
-  check((await page.locator('#co-svg').textContent()).includes('Cap $'), 'chart marks the cap');
   check(await page.locator('#co-strike [data-strike]').count() === 3 && await page.locator('[data-strike="1"]').getAttribute('aria-pressed') === 'true', 'strike chips show with today\'s price selected');
   await ready(page);
   const atm = Number(await page.locator('#co-strike-in').inputValue());
-  check(Math.abs(atm * 20 - Math.round(atm * 20)) < 1e-6, 'today\'s-price strike is on a five-cent grid');
+  check(atm === posted('H200'), 'the first chip is the supplier’s posted rate');
   const atmFee = await money(page, 'co-q-fee');
   await page.locator('[data-strike="1.2"]').click();
   await ready(page);
@@ -98,31 +121,32 @@ try {
   check(await money(page, 'co-q-fee') < atmFee, 'a higher cap costs less');
   const be = Number((await page.locator('#co-q-be').innerText()).match(/[\d.]+/)[0]);
   check(cents(be, otm + Number((await page.locator('#co-q-per').innerText()).match(/[\d.]+/)[0])), 'pays-off-above is the cap plus the fee per GPU-hour');
-  check(cents(await money(page, 'co-q-platform'), Math.round(await money(page, 'co-q-fee') * 15) / 100), 'Dodona fee is 15% of the fee');
+  check(Math.abs(await money(page, 'co-q-platform') - await money(page, 'co-q-fee') * 0.15) <= 0.01, 'Dodona fee is 15% of the fee');
   await page.locator('#co-strike-in').fill('0');
   check(await page.locator('#co-strike-err').isVisible() && await page.locator('#co-buy').isDisabled(), 'a zero cap price is rejected');
   await page.locator('#co-strike-in').fill('3.33');
   await ready(page);
   check((await page.locator('#co-q-price').innerText()).startsWith('$3.33') && await page.locator('[data-strike="1"]').getAttribute('aria-pressed') === 'false', 'a typed cap price is used');
   await page.locator('.co-how summary').click();
-  check(/priced in [\d.]+ ms$/.test(await page.locator('#co-h-asof').innerText()), 'disclosure shows the server compute time');
-  check((await page.locator('#co-h-method').innerText()).includes('black76-asian-v0') && (await page.locator('#co-h-vol').innerText()).includes('weekly'), 'pricing disclosure names the method and the volatility sampling');
+  check(/^capstrip-ou-jump-v1 · priced in [\d.]+ ms$/.test(await page.locator('#co-h-method').innerText()), 'disclosure names the model and the server compute time');
+  check(/defaults:.* · placeholder defaults, uncalibrated$/.test(await page.locator('#co-h-params').innerText()), 'disclosure shows the parameter version and its source');
+  check((await page.locator('#co-h-rate').innerText()).includes('posted') && (await page.locator('#co-h-claim').innerText()).startsWith('3 days before'), 'disclosure shows the rate’s as-of time and the claim-by lead');
+  check(!(await page.locator('#paper-order').innerText()).includes('Index as of'), 'no index as-of line in the calculator');
   await page.locator('[data-strike="1"]').click();
 
   // Validation.
   const start = await page.locator('#co-start-d').inputValue();
   const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
   await setDate(page, 'co-start-d', today);
-  check((await page.locator('#co-error').innerText()).includes('48 hours') && await page.locator('#co-buy').isDisabled(), 'start under 48 hours away is rejected');
+  check((await page.locator('#co-error').innerText()).includes('24 hours') && await page.locator('#co-buy').isDisabled(), 'start too soon to claim is rejected');
   check(await page.locator('#co-start-d').getAttribute('aria-invalid') === 'true', 'invalid start is marked');
-  await setDate(page, 'co-start-d', plusDays(today, 400));
-  check((await page.locator('#co-error').innerText()).includes('12 months'), 'start beyond 12 months is rejected');
+  await setDate(page, 'co-start-d', plusDays(today, 130));
+  check((await page.locator('#co-error').innerText()).includes('120 days'), 'start beyond 120 days is rejected');
   await setDate(page, 'co-start-d', start);
   await setDate(page, 'co-end-d', plusDays(start, -1));
   check((await page.locator('#co-error').innerText()).includes('after the start') && await page.locator('#co-end-d').getAttribute('aria-invalid') === 'true', 'end before start is rejected');
-  await setDate(page, 'co-end-d', start);
-  await page.locator('#co-end-h').selectOption('11');
-  check((await page.locator('#co-error').innerText()).includes('4 hours'), 'window under 4 hours is rejected');
+  await setDate(page, 'co-end-d', plusDays(start, 32));
+  check((await page.locator('#co-error').innerText()).includes('31 days'), 'window over 31 days is rejected');
   check(await page.locator('#co-q-total').innerText() === '—', 'invalid window shows no total');
   await page.locator('[data-preset="7"]').click();
   check(await page.locator('#co-error').isHidden() && await page.locator('#co-buy').isEnabled(), 'a preset repairs the window');
@@ -173,29 +197,33 @@ try {
   await page.setViewportSize({ width: 400, height: 844 });
   await page.locator('#paper-order').screenshot({ path: 'artifacts/checkout-mobile.png' });
 
-  // Price sources: live data is used, failures and slow answers keep the embedded index.
-  const embeddedAsOf = 'Ornn daily index. Prices as of 17 Oct 2026.';
+  // Index history: shown for context only while its display is licensed and /api/prices answers, never used to price.
   const live = { ...prices, H100: [...prices.H100.slice(0, -1), [prices.H100.at(-1)[0], 3.21]] };
-  const sourced = async (handler, wait) => {
+  const sourced = async (handler, wait, licensed = true) => {
     const other = await context.newPage();
     watch(other);
+    await other.route('**/api/market', route => route.fulfill({ json: { indexLicensed: licensed } }));
     await other.route('**/api/prices', handler);
     await other.goto(origin + '/#paper-order');
     await ready(other);
     if (wait) await other.waitForTimeout(wait);
     else await other.waitForLoadState('networkidle');
-    const result = { asOf: await other.locator('#co-asof').innerText(), h100: await other.locator('.co-tab[data-gpu="H100"] .co-tab-price').innerText() };
+    const result = { asOf: await other.locator('#co-asof').innerText(), h100: await other.locator('.co-tab[data-gpu="H100"] .co-tab-price').innerText(), cap: (await other.locator('#co-svg').textContent()).includes('Cap $') };
     await other.close();
     return result;
   };
+  let asked = false;
+  const unlicensed = await sourced(route => { asked = true; return route.fulfill({ json: { asOf: '2026-10-17', live: true, data: live } }); }, 0, false);
+  check(!asked && unlicensed.asOf === noIndex, 'without a licence for the index display the page never asks for the index history');
   const liveResult = await sourced(route => route.fulfill({ json: { asOf: '2026-10-17', source: 'ornn', live: true, data: live } }));
-  check(liveResult.asOf.endsWith('· live.') && liveResult.h100.startsWith('$3.21'), 'live prices replace the embedded index');
+  const rateTab = '$' + posted('H100');
+  check(liveResult.asOf.endsWith('· live.') && liveResult.h100.startsWith(rateTab) && liveResult.cap, 'live index history shows with the cap marked, and the tab keeps the supplier’s rate');
   const missing = await sourced(route => route.fulfill({ status: 404, json: { message: 'Not found.' } }));
-  check(missing.asOf === embeddedAsOf && missing.h100.startsWith('$' + prices.H100.at(-1)[1]), 'a missing endpoint falls back silently');
+  check(missing.asOf === noIndex && missing.h100.startsWith(rateTab), 'a missing index endpoint leaves the chart empty and quotes unchanged');
   const partial = await sourced(route => route.fulfill({ json: { asOf: '2026-10-17', live: true, data: { H100: live.H100, H200: [] } } }));
-  check(partial.asOf === embeddedAsOf, 'incomplete price data is ignored');
+  check(partial.asOf === noIndex, 'incomplete index data is ignored');
   const slow = await sourced(async route => { await new Promise(done => setTimeout(done, 4000)); await route.fulfill({ json: { asOf: '2026-10-17', live: true, data: live } }).catch(() => {}); }, 4500);
-  check(slow.asOf === embeddedAsOf, 'prices slower than 3 seconds are skipped');
+  check(slow.asOf === noIndex, 'index history slower than 3 seconds is skipped');
 
   // Accessibility of the default quote and the receipt.
   const auditContext = await browser.newContext({ bypassCSP: true, viewport: { width: 400, height: 844 }, timezoneId: 'UTC' });
@@ -215,19 +243,21 @@ try {
   await accessible('receipt accessibility');
   await auditContext.close();
 
-  // The standalone preview inlines the same script and works offline on embedded prices.
+  // The standalone preview inlines the same script and engine, and prices offline on the sample posted rate.
   const offlineContext = await browser.newContext({ offline: true, viewport: { width: 400, height: 844 } });
   const offline = await offlineContext.newPage();
   watch(offline);
   await offline.setContent(await readFile(new URL('../artifacts/dodona-preview.html', import.meta.url), 'utf8'));
   await ready(offline);
   check((await offline.locator('#co-q-source').innerText()).startsWith('Indicative price'), 'standalone preview labels the local quote as indicative');
+  check(Number((await offline.locator('#co-q-price').innerText()).match(/[\d.]+/)[0]) === posted('H100') && await money(offline, 'co-q-fee') > 0, 'the preview prices on the sample posted rate with the engine');
+  check((await offline.locator('#co-h-method').textContent()) === 'capstrip-ou-jump-v1', 'the preview names the same model');
   await offline.locator('#co-buy').click();
   await dialogOpen(offline);
   await offline.locator('#co-consent').check();
   await offline.locator('#co-confirm').click();
   check(/^DOD-/.test(await offline.locator('#co-ref').innerText()), 'standalone preview completes a booking offline');
-  check(await offline.locator('#co-asof').innerText() === embeddedAsOf, 'standalone preview uses the embedded prices');
+  check(await offline.locator('#co-asof').innerText() === noIndex, 'standalone preview embeds no index');
   check(await offline.locator('#submit-button').isDisabled(), 'offline preview does not enable real signups');
   await offlineContext.close();
 

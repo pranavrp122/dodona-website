@@ -46,13 +46,14 @@ export async function loadAccount() {
 // Only the three console paths are followed after sign-in.
 export const safeHome = home => (['/dashboard', '/provider', '/admin'].includes(home) ? home : '/dashboard');
 
-/** One-click entry to a seeded console: the button stays disabled while it works, and a failure shows in `alert`. */
-export async function openDemo(role, button, alert) {
+/** One-click entry to a seeded console: the button stays disabled while it works, and a failure shows in `alert`. `next` is an already checked return path. */
+export async function openDemo(role, button, alert, next = null) {
   alert.textContent = '';
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
   try {
-    location.assign(safeHome((await api('/api/auth/demo', { method: 'POST', body: { role } })).home));
+    const { home } = await api('/api/auth/demo', { method: 'POST', body: { role } });
+    location.assign(next || safeHome(home));
   } catch {
     alert.textContent = 'That console could not be opened. Try again in a moment.';
     button.disabled = false;
@@ -101,29 +102,36 @@ export function breakEven(kind, strike, premium) {
 }
 
 const STATUS = {
-  pending_payment: ['credit-card', 'warning', 'Awaiting payment'], paid: ['circle-check', 'info', 'Paid'],
-  reserving: ['clock', 'info', 'Reserving'], reserved: ['server', 'info', 'Reserved'],
-  delivering: ['circle-play', 'success', 'Delivering'], settled: ['flag', 'neutral', 'Settled'],
-  cancelled: ['circle-x', 'neutral', 'Cancelled'], declined: ['ban', 'error', 'Declined by the neocloud'],
+  pending_payment: ['credit-card', 'warning', 'Awaiting payment'], expired: ['clock', 'neutral', 'Expired'],
+  booked: ['lock', 'info', 'Booked'], claimed: ['check', 'info', 'Claimed'],
+  delivering: ['circle-play', 'success', 'Delivering'], delivery_failed: ['triangle-alert', 'error', 'Delivery failed'],
+  settled: ['flag', 'neutral', 'Settled'], lapsed: ['clock', 'neutral', 'Lapsed'],
+  cancelled: ['circle-x', 'neutral', 'Cancelled'], transferred: ['send', 'neutral', 'Transferred'],
 };
 export const statusPill = status => { const [iconName, toneName, label] = STATUS[status] || ['info', 'neutral', status]; return pill(iconName, toneName, label); };
 export const statusName = status => STATUS[status]?.[2] || status;
 
 const EVENT_TEXT = {
-  'reservation.requested': 'Reservation requested from the neocloud',
-  'reservation.confirmed': 'The neocloud confirmed the reservation',
-  'reservation.declined': 'The neocloud declined the reservation',
-  'delivery.started': 'The delivery window started',
-  'usage.reported': 'Daily usage reported',
-  'window.closed': 'The delivery window closed',
-  'settlement.computed': 'Settled on the window average',
-  'invoice.issued': 'Compute invoice issued',
-  'payout.issued': 'Payout issued through the escrow agent',
-  'listing.created': 'Listing posted',
-  'bid.received': 'A bid arrived on your listing',
-  'resale.completed': 'Resale completed',
+  'contract.booked': 'Contract booked',
+  'contract.claim_reminder_72h': 'Claim reminder sent',
+  'contract.claim_reminder_24h': 'Claim reminder sent',
+  'contract.claimed': 'GPUs claimed',
+  'contract.lapsed': 'Unclaimed by the claim-by date, so the contract lapsed',
+  'contract.cancelled': 'Contract cancelled',
+  'contract.transfer_offered': 'Transfer offered to a named account',
+  'contract.transferred': 'Contract transferred',
+  'contract.replacement_documented': 'Replacement rate documented',
+  'contract.closed_on_reset': 'Closed when the account was reset',
+  'delivery.started': 'The supplier confirmed access and delivery started',
+  'delivery.failed': 'The supplier reported a delivery failure',
+  'usage.recorded': 'Hourly availability recorded',
+  'usage.disputed': 'An hour was disputed',
+  'usage.resolved': 'A disputed hour was resolved',
+  'contract.settled': 'Settled and the held fee released to the supplier',
 };
-export const eventText = event => event.summary || event.message || `${EVENT_TEXT[event.type] || event.type || 'Event'}${event.orderRef ? ` · ${event.orderRef}` : ''}`;
+/** The words for a contract or webhook event type. */
+export const eventName = type => EVENT_TEXT[type] || String(type || 'Event').replaceAll('_', ' ').replaceAll('.', ' ');
+export const eventText = event => event.summary || event.message || `${eventName(event.type)}${event.orderRef ? ` · ${event.orderRef}` : ''}`;
 
 const stamp = iso => (iso ? `${shortDate(iso)}, ${new Date(iso).toISOString().slice(11, 16)} UTC` : '—');
 
@@ -139,22 +147,16 @@ export const eventItems = events => events.map(e => {
   return `<li><details class="p-ev"><summary><span class="p-dir${cls}">${esc(label)}</span><b>${esc(e.type)}</b><small>${esc(e.httpStatus ?? '')} · ${esc(stamp(e.at))}</small></summary><pre>${esc(payload)}</pre></details></li>`;
 }).join('');
 
-const FLOWS = {
-  buyer_to_neocloud: 'Compute bill to the neocloud', premium_to_neocloud: 'Premium to the neocloud (85%)', premium_to_dodona: 'Platform fee to Dodona (15%)',
-  resale_to_holder: 'Resale proceeds to you', floor_to_holder: 'Floor payout to you',
-};
-export const payoutRows = payouts => payouts.map(p => `<tr><th scope="row">${esc(FLOWS[p.direction] || p.direction)}${p.orderRef ? `<span class="d-sub">${esc(p.orderRef)}</span>` : ''}</th>
-  <td class="r d-num">${esc(money(p.amount))}</td><td>${p.status === 'paid' ? pill('circle-check', 'success', 'Paid') : pill('clock', 'warning', 'Scheduled')}</td>
-  <td>${esc(fmtDate(p.dueAt))}</td><td>${esc(p.paidAt ? fmtDate(p.paidAt) : '—')}</td></tr>`).join('');
+// ledger accounts a money movement can land in, as a reader would name them
+const TO = { buyer: 'Buyer', escrow_held: 'Held until delivery', supplier: 'Supplier', platform: 'Dodona', receivable_supplier: 'Owed by the supplier' };
+/** Money movements from the contract ledger ({ what, to, amount, at }), oldest first, as table rows. */
+export const payoutRows = movements => movements.map(m => `<tr><th scope="row">${esc(m.what || m.memo || '')}${m.orderRef ? `<span class="d-sub">${esc(m.orderRef)}</span>` : ''}</th>
+  <td>${esc(TO[m.to] || m.to || '—')}</td><td class="r d-num">${esc(money(m.amount))}</td><td>${esc(fmtDate(m.at))}</td></tr>`).join('');
 
 function toastFired(fired) {
   const list = Array.isArray(fired) ? fired : [];
-  // Daily usage reports arrive one per day; fold them into one line so the toasts stay readable.
-  const usage = list.filter(e => e.type === 'usage.reported');
-  const rest = list.filter(e => e.type !== 'usage.reported');
-  rest.slice(0, MAX_EVENT_TOASTS).forEach(e => toast(eventText(e)));
-  if (rest.length > MAX_EVENT_TOASTS) toast(`And ${rest.length - MAX_EVENT_TOASTS} more events. See each order's timeline.`);
-  if (usage.length) toast(`${usage.length} daily usage report${usage.length === 1 ? '' : 's'} from the neocloud`);
+  list.slice(0, MAX_EVENT_TOASTS).forEach(e => toast(eventText(e)));
+  if (list.length > MAX_EVENT_TOASTS) toast(`And ${list.length - MAX_EVENT_TOASTS} more events. See each order's timeline.`);
   if (!list.length) toast('Nothing was due in that time.');
 }
 

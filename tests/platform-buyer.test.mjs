@@ -7,7 +7,7 @@ import { listen, close, platformFixture } from './fixture.mjs';
 import { historyRange, rangeCaption, payoffAt, payoffBreakEven, payoffChart, RANGES } from '../dashboard-view.js';
 
 const PAGES = ['/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/compute'];
-const ASSETS = ['/platform.css', '/platform-shell.js', '/sign-in.js', '/offers.js', '/platform-checkout.js', '/orders.js', '/order.js', '/compute.js', '/compute-keys.js','/dashboard-platform.js', '/dashboard-charts.js'];
+const ASSETS = ['/platform.css', '/platform-shell.js', '/sign-in.js', '/return-path.js', '/offers.js', '/platform-checkout.js', '/orders.js', '/order.js', '/compute.js', '/compute-keys.js','/dashboard-platform.js', '/dashboard-charts.js'];
 const OWN_FILES = ['sign-in.html', 'offers.html', 'checkout.html', 'orders.html', 'order.html', 'compute.html', 'dashboard.html', 'platform.css', ...ASSETS.map(path => path.slice(1)), 'dashboard.js', 'lib/platform-pages.mjs'];
 const BANNED = /buyback|book-out|cash settlement|sell back|\brating\b|offshore/i;
 
@@ -95,9 +95,59 @@ test('signed in, a buyer page loads the account and the order detail the order p
   const f = await setup(t);
   const buyer = await f.as('demo@dodona.markets');
   const { data } = await buyer.get('/api/orders');
-  assert.ok(data.orders.length >= 7);
+  assert.ok(data.orders.length >= 6);
   const detail = await buyer.get(`/api/orders/${data.orders[0].ref}`);
-  for (const key of ['order', 'events', 'payouts', 'emails', 'bids']) assert.ok(key in detail.data, key);
+  for (const key of ['order', 'contract', 'events', 'settlement', 'movements', 'usage', 'emails', 'transfers']) assert.ok(key in detail.data, key);
+  for (const gone of ['payouts', 'bids', 'listing']) assert.ok(!(gone in detail.data), gone);
+  const byStatus = status => data.orders.find(o => o.status === status);
+  const booked = (await buyer.get(`/api/orders/${byStatus('booked').ref}`)).data;
+  // the term sheet reads these contract fields
+  for (const key of ['claimBy', 'claimIncrementGpus', 'gpus', 'gpusPerNode', 'capRate', 'feeTotal', 'platformFee', 'advanceFraction', 'cancellationSchedule', 'refundable', 'makeWhole', 'modelId', 'paramsVersion', 'minAvailability']) {
+    assert.ok(key in booked.contract, key);
+  }
+  assert.ok(booked.events.every(e => e.type && e.at) && booked.events.some(e => e.type === 'contract.booked'));
+  assert.ok(booked.movements.some(m => m.what && m.amount > 0), 'the fee held is a movement');
+  const delivering = (await buyer.get(`/api/orders/${byStatus('delivering').ref}`)).data;
+  assert.ok(delivering.usage.length && delivering.usage.every(u => u.hourStart && Number.isFinite(u.availableGpuHours) && u.recordedAt));
+});
+
+test('the order page carries the claim, transfer, cancel and hourly availability panels and no resale or delivery choice', async () => {
+  const html = await readFile(new URL('../order.html', import.meta.url), 'utf8');
+  for (const id of ['od-claim-box', 'od-transfer-box', 'od-cancel-box', 'od-usage-box', 'od-history', 'od-payouts']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.doesNotMatch(html, /od-choice|od-list|Resale listing|Delivery choice|window average/i);
+  const script = await readFile(new URL('../order.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(script, /accept-bid|\/list'|withdraw|counter|deliveryChoice|resoldTo/);
+  assert.match(script, /c\?\.refundable/, 'Cancel for a refund shows only on a refundable schedule');
+  const orders = await readFile(new URL('../orders.html', import.meta.url), 'utf8');
+  assert.ok(orders.includes('id="or-in-box"') && orders.includes('id="or-incoming"'), 'incoming transfers on the orders page');
+});
+
+test('a buyer claims part of a booked cap in its claim increment and the order follows the contract', async t => {
+  const f = await setup(t);
+  const buyer = await f.as('demo@dodona.markets');
+  const booked = (await buyer.get('/api/orders')).data.orders.find(o => o.status === 'booked');
+  const { claimIncrementGpus: step, gpus } = booked.contract;
+  const claimed = await buyer.post(`/api/orders/${booked.ref}/claim`, { gpus: gpus - step });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.data));
+  assert.equal(claimed.data.order.status, 'claimed');
+  assert.equal(claimed.data.order.contract.claimedGpus, gpus - step);
+  const detail = (await buyer.get(`/api/orders/${booked.ref}`)).data;
+  assert.ok(detail.events.some(e => e.type === 'contract.claimed'));
+  assert.equal((await buyer.post(`/api/orders/${booked.ref}/cancel`)).status >= 400, true, 'a claimed contract cannot be cancelled');
+});
+
+test('the offers board marks floors indicative and fixed prices with their deposit, and a floor cannot be ordered', async t => {
+  const f = await setup(t);
+  const buyer = await f.as('demo@dodona.markets');
+  const { offers } = (await buyer.get('/api/offers')).data;
+  const floor = offers.find(o => o.kind === 'floor');
+  assert.ok(floor && floor.indicative === true && floor.bookable === false);
+  assert.ok(offers.filter(o => o.kind === 'lock').every(o => o.depositPerGpu > 0));
+  const refused = await buyer.post('/api/orders', { offerId: floor.id, count: floor.minGpus });
+  assert.equal(refused.status, 422);
+  assert.equal(refused.data.error.code, 'FLOOR_NOT_BOOKABLE');
+  const script = await readFile(new URL('../offers.js', import.meta.url), 'utf8');
+  assert.ok(script.includes("'Indicative'") && script.includes('href="/rfq"') && script.includes('depositPerGpu'));
 });
 
 test('range filter: 1D, 1W, 1M from the last point; 1Y and YTD say since when history starts', () => {
@@ -114,7 +164,7 @@ test('range filter: 1D, 1W, 1M from the last point; 1Y and YTD say since when hi
   assert.equal(historyRange([], 'all').points.length, 0);
 });
 
-test('payoff on the window average: cap and floor never below zero, net down to minus the premium, lock negative below its price', () => {
+test('payoff on the posted rate: cap and floor never below zero, net down to minus the premium, lock negative below its price', () => {
   const terms = { strike: 3, hours: 1000, premiumPaid: 200 };
   assert.deepEqual(payoffAt('call', 2, terms), { payoff: 0, net: -200 });
   assert.deepEqual(payoffAt('call', 3.5, terms), { payoff: 500, net: 300 });
@@ -124,7 +174,7 @@ test('payoff on the window average: cap and floor never below zero, net down to 
   assert.equal(payoffBreakEven('call', 3, 0.2), 3.2);
   assert.equal(payoffBreakEven('put', 3, 0.2), 2.8);
   const svg = payoffChart({ kind: 'call', ...terms, premiumPerHour: 0.2, current: 2, lo: 1.5, hi: 4.5 });
-  assert.match(svg, /window average/);
+  assert.match(svg, /posted rate/);
   assert.match(svg, /break-even \$3\.20/);
   assert.match(svg, /p-loss-zone/, 'the chart shows the area below zero');
 });

@@ -1,0 +1,21 @@
+{
+  "note": "Pinned inputs for the worked examples on the site, the guides and the agent guide. scripts/build-examples.mjs prices them with the engine into data/examples.json. The main example is golden case A of the build spec.",
+  "as_of": "2026-12-12T15:00:00Z",
+  "main": {
+    "gpu_model": "H100",
+    "region": "US East",
+    "gpus": 64,
+    "window_start": "2026-12-28T00:00:00Z",
+    "window_end": "2027-01-04T00:00:00Z",
+    "claim_by": "2026-12-25T00:00:00Z",
+    "posted_rate": 3.19,
+    "cap_rate": 3.5,
+    "scenarios": {
+      "rise": { "posted_rate": 4.0 },
+      "fall": { "posted_rate": 3.0 }
+    }
+  },
+  "early_claim": { "claim_by": "2026-12-21T00:00:00Z" },
+  "fixed": { "gpus": 64 },
+  "transfer": { "price": 2000 }
+}

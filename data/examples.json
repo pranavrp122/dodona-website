@@ -1,0 +1,106 @@
+{
+  "as_of": "2026-12-12T15:00:00Z",
+  "model_id": "capstrip-ou-jump-v1",
+  "params_version": "model:H100/US East@default;supplier:nc_reference[p_no_show@default,loss_max@default,tau_days@default,supplier_markup@default,forward_margin@default,deposit_rate@default];defaults:defaults-v1-2026-12-12",
+  "values": {
+    "main": {
+      "gpu_model": "H100",
+      "region": "US East",
+      "gpus": 64,
+      "gpu_hours": 10752,
+      "window_days": 7,
+      "claim_lead_days": 3,
+      "posted_rate": 3.19,
+      "cap_rate": 3.5,
+      "fee_total": 2802245965,
+      "fee_per_gpu_hour": 0.26062555472283644,
+      "price_cap_part": 670747314,
+      "reservation_part": 2131498651,
+      "platform_fee": 420336895,
+      "supplier_fee": 2381909070,
+      "break_even": 3.7606255547228367,
+      "intrinsic": 0,
+      "scenarios": {
+        "rise": {
+          "posted_rate": 4,
+          "billed_rate": 3.5,
+          "compute": 37632000000,
+          "total": 40434245965,
+          "without_cap": 43008000000,
+          "saving": 2573754035,
+          "platform_compute": 376320000,
+          "supplier_compute": 37255680000
+        },
+        "fall": {
+          "posted_rate": 3,
+          "billed_rate": 3,
+          "compute": 32256000000,
+          "total": 35058245965,
+          "without_cap": 32256000000,
+          "saving": -2802245965,
+          "platform_compute": 322560000,
+          "supplier_compute": 31933440000
+        }
+      }
+    },
+    "early_claim": {
+      "claim_lead_days": 7,
+      "fee_total": 1628491395,
+      "fee_per_gpu_hour": 0.15145939307460274,
+      "saving_vs_main": 1173760000
+    },
+    "fixed": {
+      "gpus": 64,
+      "fixed_rate_micro": 3290000,
+      "deposit": 3537408000,
+      "compute": 35374080000
+    },
+    "transfer": {
+      "price": 2000000000,
+      "platform": 100000000,
+      "seller": 1900000000
+    }
+  },
+  "text": {
+    "as_of": "12 December 2026",
+    "main.gpu_model": "H100",
+    "main.gpus": "64",
+    "main.gpu_hours": "10,752",
+    "main.window_days": "7",
+    "main.claim_lead_days": "3",
+    "main.posted_rate": "$3.19",
+    "main.cap_rate": "$3.50",
+    "main.fee_total": "$2,802.25",
+    "main.fee_per_gpu_hour": "$0.2606",
+    "main.price_cap_part": "$670.75",
+    "main.reservation_part": "$2,131.50",
+    "main.platform_fee": "$420.34",
+    "main.supplier_fee": "$2,381.91",
+    "main.break_even": "$3.76",
+    "main.rise.posted_rate": "$4.00",
+    "main.rise.billed_rate": "$3.50",
+    "main.rise.compute": "$37,632.00",
+    "main.rise.total": "$40,434.25",
+    "main.rise.without_cap": "$43,008.00",
+    "main.rise.saving": "$2,573.75",
+    "main.rise.platform_compute": "$376.32",
+    "main.rise.supplier_compute": "$37,255.68",
+    "main.fall.posted_rate": "$3.00",
+    "main.fall.billed_rate": "$3.00",
+    "main.fall.compute": "$32,256.00",
+    "main.fall.total": "$35,058.25",
+    "main.fall.without_cap": "$32,256.00",
+    "main.fall.saving": "$2,802.25",
+    "main.fall.platform_compute": "$322.56",
+    "main.fall.supplier_compute": "$31,933.44",
+    "early_claim.claim_lead_days": "7",
+    "early_claim.fee_total": "$1,628.49",
+    "early_claim.saving_vs_main": "$1,173.76",
+    "fixed.fixed_rate": "$3.29",
+    "fixed.deposit": "$3,537.41",
+    "fixed.compute": "$35,374.08",
+    "transfer.price": "$2,000.00",
+    "transfer.platform": "$100.00",
+    "transfer.seller": "$1,900.00"
+  }
+}

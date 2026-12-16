@@ -6,23 +6,20 @@ export { esc, icon };
 export const ROLES = ['buyer', 'lender', 'provider', 'admin'];
 export const STAGES = ['lead', 'demo', 'kyb', 'active', 'churned'];
 export const KYBS = ['pending', 'verified', 'rejected'];
-export const ORDER_STATUSES = ['pending_payment', 'paid', 'reserving', 'reserved', 'delivering', 'settled', 'cancelled', 'declined'];
+export const ORDER_STATUSES = ['pending_payment', 'expired', 'booked', 'claimed', 'delivering', 'delivery_failed', 'settled', 'lapsed', 'cancelled', 'transferred'];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const KYB_LOOK = { verified: ['circle-check', 'success'], pending: ['clock', 'warning'], rejected: ['circle-x', 'error'] };
 const STAGE_LOOK = { lead: ['info', 'neutral'], demo: ['clock', 'info'], kyb: ['shield', 'warning'], active: ['circle-check', 'success'], churned: ['circle-x', 'error'] };
 const STATUS_LOOK = {
-  pending_payment: ['credit-card', 'warning'], paid: ['circle-check', 'info'], reserving: ['clock', 'info'], reserved: ['check', 'info'],
-  delivering: ['activity', 'success'], settled: ['circle-check', 'neutral'], cancelled: ['circle-x', 'neutral'], declined: ['circle-x', 'error'],
+  pending_payment: ['credit-card', 'warning'], booked: ['clock', 'info'], claimed: ['check', 'info'], delivery_failed: ['triangle-alert', 'error'],
+  delivering: ['activity', 'success'], settled: ['circle-check', 'neutral'], cancelled: ['circle-x', 'neutral'], lapsed: ['clock', 'neutral'], transferred: ['check', 'neutral'],
+  paid: ['circle-check', 'success'],
   scheduled: ['clock', 'info'], succeeded: ['circle-check', 'success'], failed: ['circle-x', 'error'],
   ready: ['circle-check', 'info'], starting: ['clock', 'info'], running: ['activity', 'success'], stopped: ['clock', 'neutral'], expired: ['circle-check', 'neutral'],
 };
 const ROLE_TEXT = { buyer: 'Buyer', lender: 'Lender', provider: 'Provider', admin: 'Admin' };
-const KIND_TEXT = { cap: 'Cap', call: 'Cap', floor: 'Floor', put: 'Floor', lock: 'Lock' };
-const DIRECTION_TEXT = {
-  buyer_to_neocloud: 'Compute bill to the neocloud', premium_to_neocloud: 'Premium to the neocloud', premium_to_dodona: 'Platform fee to Dodona',
-  resale_to_holder: 'Resale proceeds to the holder', floor_to_holder: 'Floor payout to the holder',
-};
+const KIND_TEXT = { cap: 'Cap', call: 'Cap', floor: 'Floor', put: 'Floor', lock: 'Fixed price', fixed: 'Fixed price' };
 
 export const words = value => String(value ?? '').replaceAll('_', ' ');
 export const label = value => { const text = words(value); return text.charAt(0).toUpperCase() + text.slice(1); };
@@ -106,7 +103,9 @@ export function createForm() {
   </form>`;
 }
 
-export const orderHeads = withAccount => ['Order', ...(withAccount ? ['Account'] : []), 'Status', 'Contract', 'Neocloud', 'Window', ['Strike'], ['Paid'], ['Net result'], 'Neocloud messages'];
+export const orderHeads = withAccount => ['Order', ...(withAccount ? ['Account'] : []), 'Status', 'Contract', 'Neocloud', 'Window', ['Cap or price'], ['Fee or deposit'], ['Compute bill'], 'Neocloud messages'];
+// the compute bill from a settled contract's statement, in dollars
+const billOf = o => (o.settlement?.billedMicro == null ? null : o.settlement.billedMicro / 1e6);
 const accountCell = o => {
   const id = o.account?.id ?? o.accountId;
   return `<td>${id ? `<a class="a-link" href="#account/${encodeURIComponent(id)}">${esc(o.account?.company || o.account?.email || id)}</a>` : '—'}</td>`;
@@ -118,7 +117,7 @@ export function orderRows(orders, { withAccount = false } = {}) {
     <td>${statusPill(o.status)}</td><td>${esc(kindText(o.kind))} · ${esc(o.gpu ?? '')} × ${esc(o.count ?? '')}</td><td>${esc(o.neocloud?.name || '—')}</td>
     <td>${esc(windowText(o.start, o.end))}</td><td class="r d-num">${esc(perHour(o.strike))}</td>
     <td class="r d-num">${money(o.payNow ?? o.premiumTotal)}</td>
-    <td class="r d-num ${toneOf(o.settlement?.netResult)}">${o.settlement ? money(o.settlement.netResult) : '—'}</td>
+    <td class="r d-num">${money(billOf(o))}</td>
     <td><button type="button" class="btn btn-sm" data-act="order-events" data-ref="${esc(o.ref)}">${icon('activity')}<span>Events</span></button></td></tr>`);
 }
 
@@ -127,7 +126,7 @@ const directionText = d => (d === 'dodona_to_neocloud' ? 'Dodona to neocloud' : 
 export function eventRows(events) {
   return events.map(e => `<tr>
     <td>${esc(stamp(e.at))}</td><td><span class="d-mono">${esc(e.type)}</span></td><td>${esc(directionText(e.direction))}</td>
-    <td class="d-mono">${esc(e.orderRef || '—')}</td><td class="r d-num">${esc(e.httpStatus ?? '—')}</td>
+    <td class="d-mono">${esc(e.orderRef || e.payload?.contract?.id || '—')}</td><td class="r d-num">${esc(e.httpStatus ?? '—')}</td>
     <td><details class="a-payload"><summary>Payload</summary><pre>${esc(JSON.stringify(e.payload ?? {}, null, 2))}</pre></details></td></tr>`);
 }
 
@@ -169,7 +168,7 @@ export function clockCard(a, confirming) {
       <div><dt>Demo date</dt><dd>${esc(stamp(a.demoNow))}</dd></div>
       <div><dt>Scenario</dt><dd>${esc(label(a.scenario || 'market'))}</dd></div>
     </dl>
-    <div class="c-ctr-b a-clock-acts"><p class="fine">Reset puts this account's orders, index prints, emails and demo clock back to the starting state. Notes stay.</p>${reset}</div>`;
+    <div class="c-ctr-b a-clock-acts"><p class="fine">Reset puts this account's orders, contracts, emails and demo clock back to the starting state. Notes stay.</p>${reset}</div>`;
 }
 
 export function capacityTable(n) {
@@ -179,18 +178,18 @@ export function capacityTable(n) {
 
 export function neocloudCard(n) {
   if (!n) return '';
-  return `<dl class="d-kv"><div><dt>Neocloud</dt><dd>${esc(n.name)}</dd></div><div><dt>Auto-confirm</dt><dd>${n.autoConfirm === false ? 'Off' : 'On'}</dd></div></dl>${capacityTable(n)}`;
+  return `<dl class="d-kv"><div><dt>Neocloud</dt><dd>${esc(n.name)}</dd></div></dl>${capacityTable(n)}`;
 }
 
 // One neocloud: who runs it, its capacity pools, and the contracts written on it (orders across every account).
 export function neocloudBlock(n, orders = []) {
   const counts = n.contracts || {};
-  const tally = `<div class="a-pills">${pill('layers', 'neutral', `${counts.caps ?? 0} caps`)}${pill('layers', 'neutral', `${counts.floors ?? 0} floors`)}${pill('layers', 'neutral', `${counts.locks ?? 0} locks`)}</div>`;
-  const rows = orders.map(o => `<tr><th scope="row" class="d-mono">${esc(o.ref)}</th>${accountCell(o)}<td>${statusPill(o.status)}</td><td>${esc(kindText(o.kind))} · ${esc(o.gpu)} × ${esc(o.count)}</td><td>${esc(windowText(o.start, o.end))}</td><td class="r d-num">${esc(perHour(o.strike))}</td><td class="r d-num">${money(o.premiumTotal)}</td></tr>`);
+  const tally = `<div class="a-pills">${pill('layers', 'neutral', `${counts.caps ?? 0} caps`)}${pill('layers', 'neutral', `${counts.locks ?? 0} fixed prices`)}</div>`;
+  const rows = orders.map(o => `<tr><th scope="row" class="d-mono">${esc(o.ref)}</th>${accountCell(o)}<td>${statusPill(o.status)}</td><td>${esc(kindText(o.kind))} · ${esc(o.gpu)} × ${esc(o.count)}</td><td>${esc(windowText(o.start, o.end))}</td><td class="r d-num">${esc(perHour(o.strike))}</td><td class="r d-num">${money(o.payNow ?? o.premiumTotal)}</td></tr>`);
   return container({
     id: `a-nc-${String(n.id).replace(/[^a-z0-9_-]/gi, '')}`, title: n.name, iconName: 'server', count: `${(n.capacity || []).length} pools`,
-    desc: `${n.ownerEmail ? `Provider login ${n.ownerEmail}` : 'Supplies offers, no login'} · ${(n.regions || []).join(', ') || 'no regions'} · auto-confirm ${n.autoConfirm === false ? 'off' : 'on'}`,
-    body: `${tally}<h3 class="a-sub">Capacity now</h3>${capacityTable(n)}<h3 class="a-sub">Contracts</h3>${table(`${n.name} contracts`, ['Order', 'Account', 'Status', 'Contract', 'Window', ['Strike'], ['Premium']], rows, 'No contracts on this neocloud yet.')}`,
+    desc: `${n.ownerEmail ? `Provider login ${n.ownerEmail}` : 'Supplies offers, no login'} · ${(n.regions || []).join(', ') || 'no regions'}`,
+    body: `${tally}<h3 class="a-sub">Capacity now</h3>${capacityTable(n)}<h3 class="a-sub">Contracts</h3>${table(`${n.name} contracts`, ['Order', 'Account', 'Status', 'Contract', 'Window', ['Cap or price'], ['Fee or deposit']], rows, 'No contracts on this neocloud yet.')}`,
   });
 }
 
@@ -208,12 +207,13 @@ export function computeClassRows(classes) {
   });
 }
 
-export const COMPUTE_LEASE_HEADS = ['Lease', 'Account', 'Class', 'Status', ['Time left'], ['Paid'], 'Backend', 'Run', 'SSH target', 'Last checked'];
+export const COMPUTE_LEASE_HEADS = ['Lease', 'Account', 'Class', 'Status', ['Time left'], ['Paid'], ['Dodona fee'], 'Backend', 'Run', 'SSH target', 'Last checked'];
 const hoursLeft = seconds => `${(Math.max(0, seconds) / 3600).toFixed(1)} h`;
 export function computeLeaseRows(leases) {
   return leases.map(l => `<tr><th scope="row"><span class="d-mono">${esc(l.ref)}</span></th>${accountCell(l)}<td>${esc(l.label)}</td>
     <td>${statusPill(l.status)}${l.stopPending ? pill('triangle-alert', 'error', 'Stop owed') : ''}</td>
     <td class="r d-num">${esc(hoursLeft(l.secondsLeft))} of ${esc(l.hours)} h</td><td class="r d-num">${money(l.totalPaid)}</td>
+    <td class="r d-num">${money(l.platformFee)}<span class="d-sub">from the provider share</span></td>
     <td>${esc(l.backend === 'sample' ? 'Sample' : 'Main')}</td>
     <td class="d-mono">${esc(l.runRef || '—')}${l.attempts ? `<span class="d-sub">start ${esc(l.attempts)}</span>` : ''}</td>
     <td class="d-mono">${l.sshTarget ? esc(`${l.sshTarget.user}@${l.sshTarget.host}:${l.sshTarget.port}`) : '—'}</td><td>${esc(stamp(l.lastCheckedAt))}</td></tr>`);
@@ -245,9 +245,10 @@ export function paymentRows(payments) {
   return payments.map(p => `<tr><td>${esc(stamp(p.createdAt ?? p.at))}</td><td class="d-mono">${esc(p.orderRef)}</td><td class="r d-num">${money(p.amount)}</td><td>${statusPill(p.status)}${p.code ? ` <span class="d-muted">${esc(words(p.code))}</span>` : ''}</td><td>${esc(p.brand ? `${p.brand} ending ${p.last4}` : '—')}</td></tr>`);
 }
 
-export const PAYOUT_HEADS = ['Order', 'Flow', ['Amount'], 'Status', 'Due', 'Paid'];
+// Ledger movements to (positive) or from (negative) the account; the server sends each one's words as `direction`.
+export const PAYOUT_HEADS = ['Order', 'Movement', ['Amount'], 'Date'];
 export function payoutRows(payouts) {
-  return payouts.map(p => `<tr><td class="d-mono">${esc(p.orderRef)}</td><td>${esc(DIRECTION_TEXT[p.direction] || words(p.direction))}</td><td class="r d-num">${money(p.amount)}</td><td>${statusPill(p.status)}</td><td>${esc(day(p.dueAt))}</td><td>${esc(day(p.paidAt))}</td></tr>`);
+  return payouts.map(p => `<tr><td class="d-mono">${esc(p.orderRef || '—')}</td><td>${esc(words(p.direction))}</td><td class="r d-num ${toneOf(p.amount)}">${money(p.amount)}</td><td>${esc(day(p.paidAt ?? p.dueAt))}</td></tr>`);
 }
 
 export const EMAIL_HEADS = ['Sent', 'To', 'Subject', 'Order'];

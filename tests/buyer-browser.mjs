@@ -1,5 +1,6 @@
 // Buyer flow in a real browser against an in-memory demo platform: sign in, dashboard ranges and what-if, offers,
-// a declined then a paid checkout, the order page, the demo clock, emails and statements. Screenshots at 1440 and 400
+// a declined then a paid checkout, the order page (claim, transfer to a named account, hourly availability and a
+// dispute, settlement), the named account accepting the transfer, emails and statements. Screenshots at 1440 and 400
 // in light and dark, plus a video of the flow. Run: node tests/buyer-browser.mjs (SHOTS_DIR and BROWSER_EXECUTABLE optional).
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -7,6 +8,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createApp } from '../server.mjs';
 import { listen, close } from './fixture.mjs';
+import { openDatabase, get } from '../lib/db.mjs';
+import { grantMandate } from '../lib/provider-api/mandates.mjs';
 
 const SHOTS = process.env.SHOTS_DIR || join(process.env.TEMP || '.', 'platform-shots', 'buyer');
 const CARD_OK = '4242424242424242';
@@ -14,7 +17,8 @@ const CARD_DECLINED = '4000000000000002';
 const executablePath = process.env.BROWSER_EXECUTABLE || undefined;
 
 await mkdir(SHOTS, { recursive: true });
-const app = createApp({ store: null, platform: true, db: ':memory:', logger: { error() {}, log() {} } });
+const db = openDatabase(':memory:');
+const app = createApp({ store: null, platform: true, db, logger: { error() {}, log() {} } });
 const origin = await listen(app);
 const browser = await chromium.launch({ executablePath, headless: true });
 let checks = 0;
@@ -59,7 +63,7 @@ async function dashboardEntry(page) {
   check(true, 'Open Sample Labs on the sign-in page lands in the buyer console');
   await side.close();
   await Promise.all([page.waitForSelector('body[data-portfolio="loaded"]', { timeout: 20000 }), page.getByRole('button', { name: 'View as a buyer' }).click()]);
-  check(await page.locator('#d-rows tr').count() >= 7, 'View as a buyer lands in the console with the seeded positions');
+  check(await page.locator('#d-rows tr').count() >= 6, 'View as a buyer lands in the console with the seeded positions');
 }
 
 async function dashboardChecks(page) {
@@ -77,14 +81,16 @@ async function dashboardChecks(page) {
 async function whatIfChecks(page) {
   await page.goto(origin + '/dashboard#positions');
   await page.waitForSelector('body[data-portfolio="loaded"]');
-  const call = page.locator('#d-rows tr', { hasText: 'Price cap' }).first();
-  await call.click();
+  // the first price cap still open shows the what-if; a settled one does not
+  const caps = page.locator('#d-rows tr', { hasText: 'Price cap' });
+  for (let i = 0; i < await caps.count() && !await page.locator('#d-whatif').count(); i++) await caps.nth(i).click();
   await page.waitForSelector('#d-whatif');
   await page.locator('#d-whatif').evaluate(input => { input.value = input.min; input.dispatchEvent(new Event('input', { bubbles: true })); });
   const out = await page.locator('#d-whatif-out').innerText();
   check(/−\$/.test(out), 'what-if net after the fee goes negative below the cap');
-  check(/Cap payoff\s*\$0/.test(out), 'cap payoff never below zero');
-  check(await page.locator('#d-whatif-chart svg').count() === 1 && (await page.locator('#d-whatif-chart').innerHTML()).includes('window average'), 'payoff chart labels the window average');
+  check(/Saving against no cap\s*\$0/.test(out), 'the saving against no cap is never below zero');
+  check(/Billed rate/.test(out), 'the what-if shows the billed rate, the lower of the cap and the posted rate');
+  check(await page.locator('#d-whatif-chart svg').count() === 1 && (await page.locator('#d-whatif-chart').innerHTML()).includes('posted rate'), 'payoff chart runs along the posted rate');
   check(await page.locator('.p-ranges[aria-label="Position chart range"] [data-range]').count() === 6, 'position chart has range chips');
   await shot(page, '03-dashboard-whatif-1440-light');
 }
@@ -93,7 +99,10 @@ async function offersChecks(page) {
   await page.goto(origin + '/offers');
   await ready(page);
   await page.waitForFunction(() => document.querySelectorAll('#of-rows a.btn').length > 0);
-  check(await page.locator('#of-rows').getByText('usually bought by providers').count() > 0, 'floors carry the providers label');
+  const floor = page.locator('#of-rows tr', { hasText: 'Price floor' }).first();
+  check((await floor.innerText()).includes('Indicative'), 'a floor row says Indicative');
+  check(await floor.locator('a[href="/rfq"]').count() === 1 && await floor.locator('a[href^="/checkout"]').count() === 0, 'a floor row links to a quote request and cannot be booked');
+  check(/deposit per GPU/.test(await page.locator('#of-rows tr', { hasText: 'Fixed price' }).first().innerText()), 'a fixed-price row shows its deposit');
   await shot(page, '04-offers-1440-light');
   await page.locator('#of-kind').selectOption('cap');
   await page.waitForFunction(() => [...document.querySelectorAll('#of-rows tr')].every(tr => /Price cap/.test(tr.textContent)));
@@ -107,8 +116,28 @@ async function customQuote(page) {
   await ready(page);
   await page.locator('#cu-kind').selectOption('floor');
   await page.locator('#cu-quote').click();
+  await page.waitForSelector('#cu-out:not([hidden]) a[href="/rfq"]', { timeout: 10000 });
+  check((await page.locator('#cu-out').innerText()).includes('Indicative fee') && await page.locator('#cu-go').count() === 0, 'a floor quote is indicative, with a quote request and no booking');
+  await page.locator('#cu-kind').selectOption('lock');
+  await page.locator('#cu-quote').click();
+  await page.waitForSelector('#cu-go', { timeout: 10000 });
+  check(/Pay now, the deposit/.test(await page.locator('#cu-out').innerText()), 'a fixed-price quote takes its deposit now');
+  await page.locator('#cu-kind').selectOption('cap');
+  await page.locator('#cu-quote').click();
   await page.waitForSelector('#cu-go', { timeout: 10000 });
   check((await page.locator('#cu-out').innerText()).includes('Break-even'), 'custom quote shows the breakdown');
+}
+
+async function fixedCheckout(page) {
+  await page.goto(origin + '/offers');
+  await ready(page);
+  await page.locator('#of-kind').selectOption('lock');
+  await page.waitForFunction(() => [...document.querySelectorAll('#of-rows tr')].every(tr => /Fixed price/.test(tr.textContent)));
+  await page.goto(origin + await page.locator('#of-rows a[href^="/checkout"]').first().getAttribute('href'));
+  await ready(page);
+  await page.waitForSelector('#co-body:not([hidden])');
+  check(/takes its deposit now/.test(await page.locator('#co-sub').innerText()) && /deposit/.test(await page.locator('#co-pay-lbl').innerText()), 'checkout says a fixed price takes its deposit now');
+  check(await page.locator('#co-card').isVisible(), 'the deposit is paid by card');
 }
 
 async function checkout(page, href) {
@@ -142,33 +171,130 @@ async function clock(page, which) {
   await page.keyboard.press('Escape');
 }
 
+// A new cap: the term sheet, a claim that states the fee, what lapses and the take-or-pay before confirming, then the
+// window runs and the order settles. No cancel button, since the default schedule refunds nothing.
 async function orderFlow(page, ref) {
   await shot(page, '06-order-paid-1440-light');
-  await page.locator('#od-choice [data-value="resell"]').click();
-  await page.waitForSelector('#od-list-form', { timeout: 8000 });
-  await page.locator('#od-list-form button[type=submit]').click();
-  await page.waitForFunction(() => /Listed at/.test(document.getElementById('od-listing').textContent), null, { timeout: 8000 });
-  check(true, 'resell chosen and the hours listed');
-  await clock(page, 'day');
+  const terms = await page.locator('#od-terms').innerText();
+  for (const term of ['Delivery spec', 'Claim by', 'Take-or-pay', 'Release of the held fee', 'Cancellation schedule', 'Make-whole', 'Model', 'Parameter version']) check(terms.includes(term), `term sheet shows ${term}`);
+  check(await page.locator('#od-cancel-box').isHidden(), 'no Cancel for a refund on an all-zero schedule');
+  check(await page.locator('#od-transfer-box').isVisible(), 'a booked cap can be transferred');
+  check(await page.locator('#od-history .p-hist').count() >= 1, 'the timeline lists the contract events');
+  const sum = await page.locator('#od-claim-sum').innerText();
+  check(/Fee/.test(sum) && /Lapses/.test(sum) && /Take-or-pay/.test(sum), 'the claim states the fee, what lapses and the take-or-pay before confirming');
+  await page.locator('#od-claim-go').click();
+  await page.waitForFunction(() => /Claimed/.test(document.getElementById('od-status').textContent), null, { timeout: 8000 });
+  check(await page.locator('#od-claim-box').isHidden() && await page.locator('#od-transfer-box').isHidden(), 'claimed, so claim and transfer close');
+  await page.locator('[data-act="to-end"]').click();
+  await page.waitForSelector('#od-usage-box:not([hidden])', { timeout: 15000 });
+  check(await page.locator('#od-usage [data-act="dispute"]').count() > 0, 'recent hours can be disputed');
+  await shot(page, '07-order-delivering-1440-light');
+  // past the window end and the 72-hour dispute window, so this order settles
+  await page.evaluate(async orderRef => {
+    const { order } = await (await fetch(`/api/orders/${orderRef}`)).json();
+    await fetch('/api/demo/advance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: new Date(Date.parse(order.end) + 73 * 3600000).toISOString() }) });
+  }, ref);
   await page.reload();
   await ready(page);
-  await page.waitForSelector('#od-listing [data-act="accept"]', { timeout: 8000 });
-  await shot(page, '07-order-bid-1440-light');
-  const before = await page.locator('#od-listing .p-bids tbody tr').first().innerText();
-  await page.locator('#od-listing [data-act="counter"]').first().click();
-  await page.waitForFunction(text => document.querySelector('#od-listing .p-bids tbody')?.innerText !== text, before, { timeout: 8000 });
-  check(true, 'a counter raises the simulated bid');
-  await page.locator('#od-listing [data-act="accept"]').first().click();
-  await page.waitForFunction(() => /Sold|resold/i.test(document.getElementById('od-listing').textContent), null, { timeout: 8000 });
-  check(true, 'accepting the bid resells the hours');
-  await page.locator('[data-act="to-end"]').click();
   await page.waitForSelector('#od-settle-box:not([hidden])', { timeout: 15000 });
   const statement = await page.locator('#od-settlement').innerText();
-  check(statement.includes('Window average') && statement.includes('Net result'), 'settlement statement after the window ends');
-  check(await page.locator('#od-timeline .p-step.is-done').count() === 5, 'timeline complete at settlement');
+  check(statement.includes('Compute bill') && statement.includes('Delivered'), 'settlement statement after the dispute window closes');
+  check(await page.locator('#od-timeline .p-step.is-done').count() === 4, 'timeline complete at settlement');
+  check(await page.locator('#od-payouts tr').count() >= 2, 'money movements list the fee and its release');
   await page.locator('#od-events-box > summary').click();
   check(await page.locator('#od-events .p-ev').count() >= 1, 'what the neocloud saw lists messages');
   await shot(page, `08-order-${ref}-1440-light`);
+}
+
+// A seeded delivering order: dispute one hour with a reason.
+async function disputeFlow(page) {
+  await page.goto(origin + '/orders');
+  await ready(page);
+  const delivering = page.locator('#or-rows tr', { hasText: 'Delivering' }).first();
+  await page.goto(origin + await delivering.getAttribute('data-href'));
+  await ready(page);
+  await page.waitForSelector('#od-usage [data-act="dispute"]');
+  await page.locator('#od-usage input').first().fill('No GPUs answered for that hour');
+  await page.locator('#od-usage [data-act="dispute"]').first().click();
+  await page.waitForFunction(() => /Disputed/.test(document.getElementById('od-usage').textContent), null, { timeout: 8000 });
+  check(true, 'an hour is disputed with its reason');
+}
+
+// Consents the buyer gave suppliers show on its orders page; one is revoked after a confirm, and Keep it leaves it alone.
+async function mandateFlow(page) {
+  const buyer = get(db, "SELECT holder_id AS id, id AS contract FROM contracts WHERE status = 'booked' ORDER BY created_at LIMIT 1");
+  const ref = get(db, 'SELECT ref FROM orders WHERE contract_id = ?', buyer.contract).ref;
+  grantMandate(db, { buyerId: buyer.id, supplierId: 'nc_northwind', scope: 'contract', contractId: buyer.contract });
+  const all = grantMandate(db, { buyerId: buyer.id, supplierId: 'nc_helix', scope: 'all' });
+  await page.goto(origin + '/orders');
+  await ready(page);
+  await page.waitForSelector('#or-md-box:not([hidden])');
+  const items = page.locator('#or-mandates li');
+  check(await items.count() === 2 && await page.locator('#or-md-count').innerText() === '2', 'both consents the buyer gave are listed');
+  check((await page.locator('#or-mandates').innerText()).includes(`Order ${ref}`) && (await page.locator('#or-mandates').innerText()).includes('All your contracts with this supplier'), 'each consent says what it covers');
+  const helix = items.filter({ hasText: 'All your contracts' });
+  await helix.locator('[data-act="revoke"]').click();
+  check(await page.locator('[data-act="revoke-confirm"]').isVisible(), 'Revoke asks to confirm first');
+  await page.locator('[data-act="revoke-cancel"]').click();
+  check(await items.count() === 2 && !get(db, 'SELECT revoked_at FROM supplier_mandates WHERE id = ?', all.id).revoked_at, 'Keep it leaves the consent in place');
+  await helix.locator('[data-act="revoke"]').click();
+  await shot(page, '06c-orders-consent-confirm-1440-light');
+  await page.locator('[data-act="revoke-confirm"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('#or-mandates li').length === 1, null, { timeout: 8000 });
+  check(Boolean(get(db, 'SELECT revoked_at FROM supplier_mandates WHERE id = ?', all.id).revoked_at), 'the confirmed consent is revoked on the server');
+  check((await page.locator('#or-mandates').innerText()).includes(`Order ${ref}`), 'the other consent stays listed');
+}
+
+// Sign-in sends a signed-in buyer back to the booking page that sent it, and ignores an off-site or protocol-relative next.
+async function returnFlow(page) {
+  const go = async next => {
+    await page.goto(`${origin}/sign-in?next=${encodeURIComponent(next)}`);
+    await ready(page);
+    await page.waitForSelector('#si-signed:not([hidden])');
+    return page.locator('#si-signed-go').getAttribute('href');
+  };
+  check(await go('/book?quote=q_test1') === '/book?quote=q_test1', 'sign-in returns to the booking page for that quote');
+  check(await go('https://evil.example/book?quote=q_test1') === '/dashboard', 'an off-site next goes to the normal home');
+  check(await go('//evil.example/book?quote=q_test1') === '/dashboard', 'a protocol-relative next goes to the normal home');
+}
+
+// The seeded booked cap goes to the lender by direct transfer; the lender accepts and pays by card from its orders page.
+async function transferFlow(page) {
+  await page.goto(origin + '/orders');
+  await ready(page);
+  const booked = page.locator('#or-rows tr', { hasText: 'Booked' }).first();
+  await page.goto(origin + await booked.getAttribute('data-href'));
+  await ready(page);
+  await page.locator('#od-tr-email').fill('credit@meridian.example');
+  await page.locator('#od-tr-price').fill('150');
+  await page.locator('#od-transfer-form button[type=submit]').click();
+  await page.waitForFunction(() => /waiting for them to accept/.test(document.getElementById('od-transfers').textContent), null, { timeout: 8000 });
+  check(true, 'the transfer is offered to the named account');
+  await shot(page, '07b-order-transfer-1440-light');
+  const side = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce', timezoneId: 'UTC' });
+  const lender = await side.newPage();
+  watch(lender);
+  await lender.goto(origin + '/sign-in');
+  await ready(lender);
+  await Promise.all([lender.waitForURL(/\/dashboard$/), lender.getByRole('button', { name: 'Open Meridian Credit' }).click()]);
+  await lender.goto(origin + '/orders');
+  await ready(lender);
+  await optional('the named account accepts the transfer', async () => {
+    await lender.waitForSelector('#or-in-box:not([hidden]) [data-act="open-card"]', { timeout: 5000 });
+    await lender.locator('#or-incoming [data-act="open-card"]').first().click();
+    const id = await lender.locator('#or-incoming form').getAttribute('data-transfer');
+    await lender.locator(`#tc-name-${id}`).fill('Meridian Credit');
+    await lender.locator(`#tc-number-${id}`).fill(CARD_OK);
+    await lender.locator(`#tc-exp-${id}`).fill('12/29');
+    await lender.locator(`#tc-cvc-${id}`).fill('123');
+    await shot(lender, '07c-transfer-accept-1440-light');
+    await Promise.all([lender.waitForURL(/\/orders\/[A-Za-z0-9-]+$/), lender.locator('#or-incoming button[type=submit]').click()]);
+    await ready(lender);
+    check(/Booked/.test(await lender.locator('#od-status').innerText()), 'the named account now holds the contract');
+  });
+  await side.close();
+  await page.reload();
+  await ready(page);
 }
 
 async function accountScreens(page) {
@@ -183,7 +309,7 @@ async function accountScreens(page) {
   check(await page.locator('a[href="/api/statements.csv"]').count() === 1, 'statements CSV link under Settings');
   await page.goto(origin + '/orders');
   await ready(page);
-  check(await page.locator('#or-rows tr[data-href]').count() >= 8, 'orders list has the seeded orders and the new one');
+  check(await page.locator('#or-rows tr[data-href]').count() >= 7, 'orders list has the seeded orders and the new one');
 }
 
 // Every page at both widths in both themes, signed in with the same cookies.
@@ -221,6 +347,12 @@ try {
   await optional('clock on the dashboard', () => clock(page, 'week'));
   const href = await offersChecks(page);
   await customQuote(page);
+  await fixedCheckout(page);
+  // the seeded orders first, before the new order's window moves the clock past them
+  await disputeFlow(page);
+  await mandateFlow(page);
+  await returnFlow(page);
+  await transferFlow(page);
   const ref = await checkout(page, href);
   await orderFlow(page, ref);
   await accountScreens(page);

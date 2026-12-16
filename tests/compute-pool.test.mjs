@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createHash } from 'node:crypto';
 import { openDatabase, insert, all, get } from '../lib/db.mjs';
-import { PLATFORM_FEE_SHARE } from '../lib/pricing.mjs';
+import { FEE_RATES } from '../lib/booking/config.mjs';
 import { quoteLease, processingSettings } from '../lib/compute/fees.mjs';
 import { parsePublicKey, MAX_KEY_LENGTH } from '../lib/compute/keys.mjs';
 import { seedComputeClasses, listPool, saveClass } from '../lib/compute/classes.mjs';
@@ -57,17 +57,18 @@ const withKey = (s, account = s.buyer) => saveKey(s.db, account, keyLine('ssh-ed
 const reload = (s, lease) => get(s.db, 'SELECT * FROM compute_leases WHERE id = ?', lease.id);
 
 /* ---------- fees ---------- */
-test('a quote adds the platform share and a grossed-up processing fee, rounded to cents', () => {
+test('a quote charges compute plus a grossed-up processing fee, and Dodona’s share comes out of the supplier side', () => {
   const q = quoteLease({ hourlyPrice: 0.89, hours: 10 }, { rate: 0.029, fixed: 0.30 });
   assert.equal(q.computeTotal, 8.9);
-  assert.equal(q.platformFee, Math.round(8.9 * PLATFORM_FEE_SHARE * 100) / 100);
-  const subtotal = q.computeTotal + q.platformFee;
-  assert.equal(q.processingFee, Math.round(((subtotal + 0.3) / (1 - 0.029) - subtotal) * 100) / 100);
-  assert.equal(q.total, Math.round((subtotal + q.processingFee) * 100) / 100);
-  // after the processor takes its cut of the total, the subtotal is left (within a cent of rounding)
-  assert.ok(Math.abs(q.total - (q.total * 0.029 + 0.3) - subtotal) <= 0.01);
+  assert.equal(q.processingFee, Math.round(((8.9 + 0.3) / (1 - 0.029) - 8.9) * 100) / 100);
+  assert.equal(q.total, Math.round((8.9 + q.processingFee) * 100) / 100, 'the platform fee is not added to the buyer’s total');
+  assert.equal(q.platformFeeRate, FEE_RATES.delivered_fee_rate);
+  assert.equal(q.platformFee, Math.round(8.9 * FEE_RATES.delivered_fee_rate * 100) / 100);
+  assert.equal(q.supplierProceeds, Math.round((8.9 - q.platformFee) * 100) / 100);
+  // after the processor takes its cut of the total, the compute amount is left (within a cent of rounding)
+  assert.ok(Math.abs(q.total - (q.total * 0.029 + 0.3) - q.computeTotal) <= 0.01);
   for (const value of Object.values(quoteLease({ hourlyPrice: 1.333, hours: 7 }))) assert.equal(Math.round(value * 100) / 100, value, 'every amount is whole cents');
-  assert.deepEqual(quoteLease({ hourlyPrice: 2, hours: 1 }, { rate: 0, fixed: 0 }), { computeTotal: 2, platformFee: 0.3, processingFee: 0, total: 2.3 });
+  assert.deepEqual(quoteLease({ hourlyPrice: 2, hours: 1 }, { rate: 0, fixed: 0 }), { computeTotal: 2, processingFee: 0, total: 2, platformFee: 0.02, supplierProceeds: 1.98, platformFeeRate: 0.01 });
 });
 
 test('processing settings come from COMPUTE_PROCESSING_RATE and COMPUTE_PROCESSING_FIXED with safe defaults', () => {

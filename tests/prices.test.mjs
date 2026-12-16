@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPriceSource, parseIndexHistory, fallbackHistory, GPU_API_NAMES } from '../lib/prices.mjs';
 import { createApp } from '../server.mjs';
-import { listen, close } from './fixture.mjs';
+import { listen, close, platformFixture } from './fixture.mjs';
 
 const quiet = { error() {} };
 const ornnBody = price => ({
@@ -61,10 +61,51 @@ test('concurrent callers share one load', async () => {
   assert.equal(calls.length, 5);
 });
 
-test('GET /api/prices returns the price object with a short public cache', async t => {
+// The index is display only: GET /api/index answers like an unknown path unless INDEX_DISPLAY_LICENSED is on.
+async function indexWithFlag(t, value) {
+  const before = process.env.INDEX_DISPLAY_LICENSED;
+  if (value === undefined) delete process.env.INDEX_DISPLAY_LICENSED;
+  else process.env.INDEX_DISPLAY_LICENSED = value;
+  t.after(() => { if (before === undefined) delete process.env.INDEX_DISPLAY_LICENSED; else process.env.INDEX_DISPLAY_LICENSED = before; });
+  const f = await platformFixture();
+  t.after(() => f.cleanup());
+  const buyer = await f.as('demo@dodona.markets');
+  return { anonymous: await f.anonymous.get('/api/index?gpu=H100'), signedIn: await buyer.get('/api/index?gpu=H100&from=2026-10-01') };
+}
+
+test('GET /api/index is 404 while the index display flag is off, its default', async t => {
+  for (const value of [undefined, 'false', '0']) {
+    const { anonymous, signedIn } = await indexWithFlag(t, value);
+    assert.equal(anonymous.status, 404, String(value));
+    assert.equal(signedIn.status, 404, String(value));
+    assert.doesNotMatch(JSON.stringify(signedIn.data), /"points"/);
+  }
+});
+
+test('GET /api/index serves the index series for display once the flag is on', async t => {
+  const { anonymous, signedIn } = await indexWithFlag(t, 'true');
+  assert.equal(anonymous.status, 200);
+  assert.equal(anonymous.data.gpu, 'H100');
+  assert.ok(anonymous.data.points.length > 10);
+  assert.equal(signedIn.status, 200);
+  assert.ok(signedIn.data.points.every(p => p.date >= '2026-10-01' && typeof p.synthetic === 'boolean'));
+});
+
+test('no mark, valuation or console module reads the index fetch', async () => {
+  const { readFile } = await import('node:fs/promises');
+  for (const file of ['lib/portfolio.mjs', 'lib/model-value.mjs', 'lib/lender-book.mjs', 'lib/valuation.mjs', 'lib/contracts.mjs', 'lib/pricing.mjs', 'lib/provider.mjs']) {
+    const source = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /from '\.\/(prices|prints)\.mjs'|getPriceHistory|accountPrices|index-mark-v0/, file);
+  }
+});
+
+test('GET /api/prices is off by default and, with INDEX_DISPLAY_LICENSED on, returns the price object with a short public cache', async t => {
   const server = createApp({ store: null, prices: async () => fallbackHistory() });
   const origin = await listen(server);
   t.after(() => close(server));
+  assert.equal((await fetch(origin + '/api/prices')).status, 404, 'the index is display-only, behind its licence flag');
+  process.env.INDEX_DISPLAY_LICENSED = 'true';
+  t.after(() => { delete process.env.INDEX_DISPLAY_LICENSED; });
   const response = await fetch(origin + '/api/prices');
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'public, max-age=300');

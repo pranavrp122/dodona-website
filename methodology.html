@@ -17,7 +17,7 @@
     <p class="eyebrow">Methodology · method v0.1-test</p>
     <h1>How the numbers are made</h1>
     <p class="mt-lede">Every price, fee and value on this site comes from the steps below. The method is the same for every viewer, and it is published so anyone can check it.</p>
-    <nav class="document-links" aria-label="On this page"><a href="#what">What it is</a><a href="#inputs">Inputs</a><a href="#formula">The formula</a><a href="#caps">Price caps</a><a href="#versioning">Versioning</a><a href="#limits">Limits</a><a href="#data">Data rights</a><a href="#contact">Contact</a></nav>
+    <nav class="document-links" aria-label="On this page"><a href="#what">What it is</a><a href="#inputs">Inputs</a><a href="#formula">The formula</a><a href="#caps">Price caps</a><a href="#suppliers">Suppliers</a><a href="#versioning">Versioning</a><a href="#limits">Limits</a><a href="#data">Data rights</a><a href="#contact">Contact</a></nav>
 
     <h2 id="what">What Dodona Value is</h2>
     <p>Dodona Value is an estimate of what the remaining GPU-hours on a contract are worth to the holder today. It compares the contract price with the market price expected over the rest of the term, after region, hardware and the provider's credit. A positive value means the contract is cheaper than the market.</p>
@@ -45,18 +45,18 @@ V     = Σ_m H_m · (F(t_m)·b − K) · D_m · Q_m</code></pre>
     <p>Lender marks on GPU fleets use the income approach. Rent at today's index × 24 × 30 hours × utilisation for each month of useful life left (48 months by default), discounted, plus a 10% residual. Loan-to-value is watched at 60% and flagged at 75%.</p>
 
     <h2 id="caps">How caps are priced</h2>
-    <p>A price cap is a call on the GPU-hour price over a window. The fee is priced with Black-76 on the forward for the window, with an adjustment for paying the average price over the window rather than a single day's price.</p>
-    <p>A cap settles on the average of the daily index over its window, not on any single day's price. This is an average-price option (traders call it an Asian option), the same basis as Kalshi's monthly markets and the planned ICE/Ornn monthly-average futures. For each GPU-hour, the holder pays the lower of the window average and the cap.</p>
-    <pre class="mt-formula"><code>F     = S0 · e^(μ·t_mid)               forward at the window midpoint
-t_eff = t_start + (t_end − t_start)/3  average-price adjustment, at least 1/52
-d1    = [ln(F/K) + σ²·t_eff/2] / (σ·√t_eff)
-d2    = d1 − σ·√t_eff
-Call  = e^(−r·t_end) · [F·N(d1) − K·N(d2)],   r = 5%
-Floor = Call − e^(−r·t_end) · (F − K)       put-call parity</code></pre>
-    <p>The fee per GPU-hour is rounded up to the cent, with a one-cent minimum. A fixed price (a lock) is the forward plus a 2% provider margin, with no fee. A cap or floor pays only the fee up front, and a fixed price has nothing to pay up front. The quote also shows the most you would pay if you use the hours (cap price × hours) and the window average above which the cap pays off (cap price + fee). Dodona's platform fee is 15% of the cap fee and is shown inside it. Volatility and drift come from the same series and the same steps as Dodona Value, so a quote and a valuation agree on the market.</p>
+    <p>A price cap reserves GPUs for a window. <!-- COPY:settlement --> So the cap is priced as a strip of daily caplets on the supplier’s rate. <!-- COPY:fixedStrike --> <!-- COPY:claim --> <!-- COPY:noIndex --></p>
+    <p>The fee has two parts. The price-cap part is the value of capping each day's rate, from a model in which the rate's uncertainty grows with time but levels off, plus occasional jumps. The capacity-reservation part pays the supplier for holding GPUs for a buyer who may not claim them, and it falls when the claim-by date is earlier.</p>
+    <pre class="mt-formula"><code>option leg      = Σ w_i · caplet(F_i, K, t_i)      one caplet per 24-hour bucket
+reservation leg = p_no_show · loss_max · e^(−lead_days / tau_days) · F_avg
+gross fee       = max(cost · (1 + markup) / (1 − take), min_fee)   per GPU-hour
+fee total       = gross fee × GPUs × window hours, rounded up to the micro-dollar</code></pre>
+    <p><!-- COPY:fee --> <!-- COPY:feeNumbers --> A fixed price is the forward plus a margin, rounded up to the cent, with no fee. <!-- COPY:fixedPrice --> A price floor is quoted as an indication only. Every quote is stored with its inputs, the model id and the parameter version, so it can be priced again to the same result. Every parameter marked placeholder is uncalibrated, so fees are illustrations until suppliers give real data. The full method is in <code>docs/pricing-v1.md</code>.</p>
     <p>Public pages show the Ornn index and the status of compute futures only. Inside the signed-in dashboard, a market strip also shows what Kalshi's public prices imply for the monthly average B200 and H100 price in three views. One is a bracket from bids and asks at 50 cents, another a median from quotes with a bid-ask spread of 20 cents or less, and the third a median from last trades with their trade date. Each view reads an "above $X" price as the chance the month settles above X, keeps that chance from rising with X, and interpolates where it crosses 50%. The figures are fetched live, held in memory for ten minutes, never stored, and not used in any value or quote.</p>
+    <h2 id="suppliers">How suppliers connect</h2>
+    <p>A supplier connects through the <code>/v1</code> API with test keys while the platform uses sample data. A secret key publishes the posted rate and the GPUs it can reserve each day, books quotes only for buyers who have allowed it, reports delivery and posts each hour’s availability. A publishable key can only price and read quotes, for the Lock this rate widget on the supplier’s own pages. Every change to a quote or contract is sent to the supplier’s endpoints as a webhook event signed with HMAC-SHA256, and can be replayed from <code>/v1/events</code>. The <a href="/v1/openapi.json">OpenAPI document</a> lists every endpoint.</p>
     <h2 id="versioning">Versioning</h2>
-    <p>Each number states its method version (today <code>v0.1-test</code> for values and <code>black76-asian-v0</code> for caps) and the index as-of date. Before launch, each published number will also carry a hash of its inputs, so the same inputs always reproduce the same number. Method changes get a new version and are announced on this page before they apply. Past numbers are not restated silently.</p>
+    <p>Each number states its method version (today <code>v0.1-test</code> for values and <code>capstrip-ou-jump-v1</code> with its parameter version for caps) and the index as-of date. Before launch, each published number will also carry a hash of its inputs, so the same inputs always reproduce the same number. Method changes get a new version and are announced on this page before they apply. Past numbers are not restated silently.</p>
 
     <h2 id="limits">Limits</h2>
     <ul class="mt-list">
@@ -64,12 +64,12 @@ Floor = Call − e^(−r·t_end) · (F − K)       put-call parity</code></pre>
       <li>No seasonality and no term structure beyond that drift.</li>
       <li>The cap fee ignores provider credit and basis, whereas Dodona Value applies them.</li>
       <li>Credit survival applies to every monthly term, even when the contract is under water. Buyer credit is ignored.</li>
-      <li>No discount for the size of a block or how long a resale might take.</li>
+      <li>No discount for the size of a block or how long a transfer might take.</li>
       <li>Basis factors are placeholders, and the sample contracts and parties are illustrative.</li>
     </ul>
 
     <h2 id="data">Data rights</h2>
-    <p>Ornn index data and Kalshi public prices are used here for demonstration only. Neither is licensed to Dodona for commercial valuation. A data licence is needed from each source before any of these numbers are sold, published commercially or used to settle a contract.</p>
+    <p>Ornn index data and Kalshi public prices are used here for demonstration only. Neither is licensed to Dodona for commercial valuation. A data licence is needed from each source before any of these numbers are sold or published commercially. <!-- COPY:noIndex --></p>
 
     <h2 id="contact">Contact</h2>
     <p>Questions about the method, or a number that looks wrong? <a href="/contact">Send us a message</a>. <!-- ABOUT_CONTACT --></p>
