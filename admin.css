@@ -109,5 +109,14 @@
 }
 /* --- end activity log --- */
 
+/* compute pool: price and slot inputs inside the class table */
+.d-body .a-num{width:96px;min-height:32px;padding:4px 8px;border:1px solid var(--c-border-strong);border-radius:6px;background:var(--c-surface);color:var(--c-text);font:500 13px/1.2 var(--body);text-align:right;font-variant-numeric:tabular-nums}
+.d-body .a-num:focus-visible{outline:2px solid var(--c-accent);outline-offset:1px;border-color:var(--c-accent)}
+.a-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}
+.a-access{list-style:none;margin:10px 0 14px;padding:0;display:grid;gap:8px}
+.a-access li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--c-grid);font-size:13.5px}
+.a-access-form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.a-access-form .field{margin:0;flex:1 1 240px}
+
 /* focus moves to the main area after each route change for screen readers; it needs no visible ring */
 .d-main:focus{outline:0}

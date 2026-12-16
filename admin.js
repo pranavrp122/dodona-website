@@ -12,6 +12,7 @@ const SCREENS = {
   orders: { title: 'Orders', desc: 'Every order across all accounts, newest first.' },
   neoclouds: { title: 'Neoclouds', desc: 'Capacity per GPU and region for each neocloud, and the contracts written on it.' },
   activity: { title: 'Activity', desc: 'Recent failures across every account, and the latest messages between Dodona and the neoclouds.' },
+  compute: { title: 'Compute', desc: 'GPU classes in the pool, every lease with its run, and whether the backend answers.' },
   sync: { title: 'Supabase sync', desc: 'Save the CRM to your Supabase project.' },
 };
 
@@ -306,6 +307,41 @@ async function showActivity() {
   screen(`<div class="c-stack">${failed}${v.container({ id: 'a-activity', title: 'Latest events', iconName: 'activity', count: events.length, body: v.table('Latest events', v.EVENT_HEADS, v.eventRows(events), 'Nothing has happened yet. Place an order from a buyer account to see messages here.') })}</div>`);
 }
 
+// Compute pool
+async function showCompute() {
+  frame({ ...SCREENS.compute, crumbs: [['Compute']] });
+  loading('Loading the compute pool…');
+  const { classes, leases, backend, access } = await api('/api/admin/compute');
+  screen(`<div class="c-stack">
+    ${v.container({ id: 'a-cb', title: 'Backend', iconName: 'server', body: v.computeBackendCard(backend) })}
+    ${v.container({ id: 'a-ca', title: 'Compute access', iconName: 'shield', count: access.accounts.length, body: v.computeAccessBody(access) })}
+    ${v.container({ id: 'a-cc', title: 'GPU classes', iconName: 'cpu', count: classes.length, desc: 'Change the price, the slots that can run at once or whether a class is on sale, then save the row.', body: `${v.table('GPU classes', v.COMPUTE_CLASS_HEADS, v.computeClassRows(classes), 'No GPU classes yet.')}<p class="fine a-form-msg c-ctr-foot" id="a-cc-msg" role="status" hidden></p>` })}
+    ${v.container({ id: 'a-cl', title: 'Leases', iconName: 'layers', count: leases.length, body: v.table('Compute leases', v.COMPUTE_LEASE_HEADS, v.computeLeaseRows(leases), 'No leases yet.') })}
+  </div>`);
+}
+
+async function saveComputeClass(form) {
+  const field = name => document.querySelector(`[form="${form.id}"][name="${name}"]`);
+  const body = { key: form.dataset.key, hourlyPrice: Number(field('hourlyPrice').value), slots: Number(field('slots').value), enabled: field('enabled').checked };
+  try {
+    await api('/api/admin/compute/classes', { method: 'POST', body });
+    await showCompute();
+    setMessage('a-cc-msg', `Saved ${body.key}.`, false);
+  } catch (error) {
+    setMessage('a-cc-msg', error.message);
+  }
+}
+
+async function setComputeAccess(email, enabled) {
+  try {
+    await api('/api/admin/compute/access', { method: 'POST', body: { email, enabled } });
+    await showCompute();
+    setMessage('a-ca-msg', enabled ? `Gave access to ${email}.` : `Removed access for ${email}.`, false);
+  } catch (error) {
+    setMessage('a-ca-msg', error.message);
+  }
+}
+
 // Supabase sync
 async function showSync() {
   frame({ ...SCREENS.sync, crumbs: [['Supabase sync']] });
@@ -339,6 +375,7 @@ async function route() {
     else if (name === 'orders') await showOrders();
     else if (name === 'neoclouds') await showNeoclouds();
     else if (name === 'activity') await showActivity();
+    else if (name === 'compute') await showCompute();
     else if (name === 'sync') await showSync();
     else await showAccounts();
   } catch (error) {
@@ -359,6 +396,7 @@ const ACTIONS = {
   'reset-cancel': () => askReset(false),
   'reset-confirm': () => resetAccount(),
   'sync-now': button => syncNow(button),
+  'access-remove': button => setComputeAccess(button.dataset.email, false),
   'act-kind': button => setActivityFilter({ kind: button.dataset.kind }),
   'act-failed': () => setActivityFilter({ failed: !state.act.failed }),
   'act-more': () => loadActivity({ more: true }).catch(fail),
@@ -372,6 +410,8 @@ function onClick(event) {
 }
 
 function onSubmit(event) {
+  if (event.target.classList.contains('a-cc-form')) { event.preventDefault(); return saveComputeClass(event.target); }
+  if (event.target.id === 'a-ca-form') { event.preventDefault(); return setComputeAccess(String(new FormData(event.target).get('email') || '').trim(), true); }
   const handler = { 'a-create': createAccount, 'a-contact': saveContact, 'a-note-form': addNote, 'a-filters': () => {}, 'a-act-filters': () => {} }[event.target.id];
   if (!handler) return;
   event.preventDefault();

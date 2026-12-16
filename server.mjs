@@ -22,6 +22,9 @@ import { createPlatform, platformEnabled, isPlatformPage } from './lib/platform.
 import { platformRoutes, settleAccount } from './lib/platform-routes.mjs';
 import { createAdminPortal } from './lib/admin-portal.mjs';
 import { createMirrorService } from './lib/crm-mirror.mjs';
+import { createComputeBackend, createSampleBackend, createBackendSet } from './lib/compute/backend.mjs';
+import { createComputeReconciler, RECONCILE_MS } from './lib/compute/routes.mjs';
+import { createComputeApi } from './lib/compute/api.mjs';
 // --- buyer pages (feature/platform-buyer) ---
 import { buyerPage, BUYER_ASSETS } from './lib/platform-pages.mjs';
 // --- end buyer pages ---
@@ -167,6 +170,9 @@ export function createApp({
   mirror = null,
   crmMirror = {},
   seedPassword = process.env.DEMO_SEED_PASSWORD || undefined,
+  compute = createComputeBackend(process.env, { now }),
+  sampleCompute = createSampleBackend(process.env, { now }),
+  computeReconcileMs = process.env.VERCEL ? 0 : RECONCILE_MS,
 } = {}) {
   if (origin && new URL(origin).origin !== origin) throw new Error('APP_ORIGIN must be an exact origin without a path or trailing slash.');
   if (production && (!origin.startsWith('https://') || tokenSecret.length < 32)) throw new Error('Production requires an HTTPS APP_ORIGIN and a private WAITLIST_FORM_SECRET of at least 32 characters.');
@@ -227,7 +233,15 @@ export function createApp({
   // Admin portal block: the Supabase CRM mirror behind the admin sync routes (an injected `mirror` wins, else one built from
   // SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and DEMO_SUPABASE_MIRROR=1), and the /admin page and its assets (lib/admin-portal.mjs).
   const crm = mirror ?? createMirrorService({ logger, now, ...crmMirror });
-  const demo = createPlatform({ db, enabled: platform, prices, now, limit, clientAddress, origin, production, logger, json, readJson, extraRoutes: platformRoutes, settle: settleAccount, mirror: crm, seedPassword, sessionSecret: tokenSecret });
+  // Compute pool: the configured GPU backend (COMPUTE_BACKEND) beside an in-memory one that seeded sample accounts always
+  // use, and a timer that checks live leases and owed stops; off on Vercel, where reads reconcile.
+  const computeBackends = createBackendSet({ main: compute, sample: sampleCompute });
+  const computeReconciler = createComputeReconciler({ backends: computeBackends, now, intervalMs: computeReconcileMs, logger });
+  const demo = createPlatform({ db, enabled: platform, prices, now, limit, clientAddress, origin, production, logger, json, readJson, extraRoutes: platformRoutes, settle: settleAccount, mirror: crm, seedPassword, sessionSecret: tokenSecret, compute: computeBackends, computeReconciler });
+  // a real backend may have machines running from before a restart, so its timer starts with the server
+  if (demo.enabled && compute.kind !== 'simulated' && computeReconcileMs > 0) demo.boot().then(database => computeReconciler.start(database)).catch(() => logger.error('[compute] The demo database did not open, so the lease timer is off.'));
+  // Developer API (/v1): bearer API keys only, outside the cookie and origin checks of the platform router.
+  const computeApi = createComputeApi({ demo, compute: computeBackends, reconciler: computeReconciler, now, limit, origin, logger });
   const adminPortal = createAdminPortal({ demo, mirror: crm, origin, settings: siteSettings, logger });
   const forms = createFormRoutes({ store: formStore, settings: siteSettings, origin, now, logger, issueToken, verifyToken, limit, clientAddress });
   async function isAvailable() {
@@ -319,6 +333,7 @@ export function createApp({
         catch (error) { throw error instanceof AuditError ? new RequestError(error.status, error.message) : error; }
       }
       // Demo platform block: its APIs, a 404 for its pages when it is off, and the signed-in book behind the dashboard.
+      if (await computeApi.handle(request, response, url)) return;
       if (await adminPortal.handle(request, response, url)) return;
       if (await demo.handle(request, response, url)) return;
       if (!demo.enabled && ['GET', 'HEAD'].includes(request.method) && url.pathname === '/dashboard') {
@@ -428,6 +443,7 @@ export function createApp({
       response.end();
     }
   });
+  server.on('close', () => computeReconciler.stop());
   server.requestTimeout = 10000;
   server.headersTimeout = 10000;
   server.keepAliveTimeout = 5000;
