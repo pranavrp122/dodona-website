@@ -1,0 +1,31 @@
+/* Dodona "Lock this rate" widget. Loaded inside the widget's closed shadow root only, so nothing here reaches the host page,
+   and :host resets every inherited property so the host page's fonts and colours do not reach in. Its rules are
+   !important because, across a shadow boundary, an important rule inside wins over any rule of the page. */
+:host{all:initial !important;display:inline-block !important;max-width:100% !important;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif !important;font-size:14px !important;line-height:1.45 !important;color:#0b2233 !important;-webkit-text-size-adjust:100% !important}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
+.dlr{display:inline-flex;flex-direction:column;align-items:flex-start;gap:10px;max-width:100%}
+.dlr-open{appearance:none;border:0;border-radius:999px;background:#0b2233;color:#fff;font-family:inherit;font-size:15px;font-weight:600;line-height:1;padding:13px 20px;cursor:pointer;min-height:44px}
+.dlr-open:hover{background:#163a52}
+.dlr-open:focus-visible,.dlr-preset:focus-visible,.dlr-go:focus-visible{outline:3px solid #4534ba;outline-offset:2px}
+.dlr-panel{width:min(380px,calc(100vw - 24px));background:#fff;border:1px solid #d6dbe1;border-radius:16px;padding:18px;box-shadow:0 12px 32px rgba(11,34,51,.12)}
+.dlr-title{margin:0;font-size:16px;font-weight:700}
+.dlr-sub{margin:2px 0 14px;font-size:12px;color:#55636f}
+.dlr-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.dlr-preset{appearance:none;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:44px;border:1px solid #d6dbe1;border-radius:10px;background:#f7f8fa;color:inherit;font-family:inherit;padding:8px;cursor:pointer;text-align:left}
+.dlr-preset[aria-pressed="true"]{border-color:#0b2233;background:#eef2ff;box-shadow:inset 0 0 0 1px #0b2233}
+.dlr-preset:disabled{cursor:default;opacity:.7}
+.dlr-preset-label{font-size:12px;font-weight:700}
+.dlr-preset-value{font-size:11px;color:#55636f;font-variant-numeric:tabular-nums}
+.dlr-status{margin:10px 0 0;font-size:13px;color:#55636f}
+.dlr-status:empty{display:none}
+.dlr-error{color:#9b1c1c;font-weight:600}
+.dlr-details{margin:12px 0 0;padding:0}
+.dlr-details>div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #eceff2}
+.dlr-details dt{margin:0;color:#55636f;font-size:13px}
+.dlr-details dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.dlr-fine{margin:12px 0 0;font-size:12px;color:#55636f}
+.dlr-go{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin-top:14px;width:100%;border-radius:999px;background:#0b2233;color:#fff;font-weight:600;text-decoration:none;padding:12px 16px}
+.dlr-go:hover{background:#163a52}
+.dlr-mode{margin:10px 0 0;font-size:11px;font-weight:600;color:#55636f}
+@media (max-width:420px){.dlr-presets{grid-template-columns:1fr}.dlr-preset{flex-direction:row;justify-content:space-between;align-items:center}}

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Orders · Console — Dodona</title>
-  <meta name="description" content="Orders: paid, reserving, reserved, delivering and settled.">
+  <meta name="description" content="Orders from payment through claim and delivery to settlement, and transfers offered to you.">
   <meta name="robots" content="noindex">
   <!-- CANONICAL -->
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
@@ -38,11 +38,16 @@
           <div class="c-page-row">
             <div class="c-page-title">
               <h1>Orders</h1>
-              <p>Newest first. Open one for its timeline, term sheet, delivery choice, settlement and what the neocloud saw.</p>
+              <p>Newest first. Open one for its timeline, term sheet, claim and transfer, settlement and what the neocloud saw.</p>
             </div>
             <div class="c-acts"><a class="btn btn-primary" href="/offers"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>New order from an offer</span></a></div>
           </div>
         </header>
+
+        <section class="c-ctr" id="or-in-box" aria-labelledby="or-in-h" hidden>
+          <div class="c-ctr-h"><div><h2 id="or-in-h">Transfers offered to you <span class="c-count" id="or-in-count"></span></h2><p>Another account named you. Accept and pay their price by card, and you hold the contract on the same terms.</p></div></div>
+          <ul class="p-leases" id="or-incoming"></ul>
+        </section>
 
         <section class="c-ctr" aria-labelledby="or-h">
           <div class="c-ctr-h"><div><h2 id="or-h">All orders <span class="c-count" id="or-count"></span></h2><p>Statuses update as each order moves from payment to settlement.</p></div>
@@ -59,6 +64,11 @@
               <tbody id="or-rows"><tr><td colspan="8" class="d-muted">Orders load with JavaScript.</td></tr></tbody>
             </table>
           </div>
+        </section>
+
+        <section class="c-ctr" id="or-md-box" aria-labelledby="or-md-h" hidden>
+          <div class="c-ctr-h"><div><h2 id="or-md-h">Suppliers you let act for you <span class="c-count" id="or-md-count"></span></h2><p>Consents you gave a supplier to act on your contracts through its API. Revoke one and the supplier can no longer act under it.</p></div></div>
+          <ul class="p-leases" id="or-mandates"></ul>
         </section>
       </div>
     </main>

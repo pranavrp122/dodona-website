@@ -43,7 +43,8 @@ async function renderQuote() {
   if (!classKey || !Number.isInteger(hours) || hours < 1 || hours > (page.data?.maxHours || 72)) { $('cp-quote').innerHTML = ''; $('cp-pay-lbl').textContent = 'Pay'; return; }
   try {
     const { quote } = await api(`/api/compute/quote?classKey=${encodeURIComponent(classKey)}&hours=${hours}`);
-    const rows = [['Compute', money(quote.computeTotal), `${hours} h at the hourly price`], ['Platform fee', money(quote.platformFee)], ['Card processing', money(quote.processingFee)], ['Total', money(quote.total), '', 'is-total']];
+    const rows = [['Compute', money(quote.computeTotal), `${hours} h at the hourly price`], ['Card processing', money(quote.processingFee)], ['Total', money(quote.total), '', 'is-total'],
+      [`of which Dodona fee (${Math.round(quote.platformFeeRate * 100)}%)`, money(quote.platformFee), 'paid from the provider share, not added to your total']];
     $('cp-quote').innerHTML = rows.map(([term, value, note, cls]) => `<div${cls ? ` class="${cls}"` : ''}><dt>${esc(term)}${note ? `<small>${esc(note)}</small>` : ''}</dt><dd>${esc(value)}</dd></div>`).join('');
     $('cp-pay-lbl').textContent = `Pay ${money(quote.total)}`;
   } catch (error) {

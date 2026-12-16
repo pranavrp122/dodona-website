@@ -71,13 +71,13 @@ test('a real backend is invite-only: refused without the flag on buy, start and 
   await s.admin.post('/api/admin/compute/access', { email: NEW_EMAIL, enabled: false });
   const dashStart = await s.newcomer.post(`/api/compute/leases/${lease.ref}/start`);
   assert.equal(dashStart.status, 403);
-  const apiStart = await fetch(`${s.f.origin}/v1/leases/${lease.ref}/start`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } });
+  const apiStart = await fetch(`${s.f.origin}/v1/leases/${lease.ref}/start`, { method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Idempotency-Key': 'start-1' } });
   const apiBody = await apiStart.json();
   assert.equal(apiStart.status, 403);
-  assert.deepEqual([apiBody.error.type, apiBody.error.code], ['invalid_request_error', 'invite_only']);
+  assert.deepEqual(apiBody.error, { code: 'INVITE_ONLY', message: apiBody.error.message, param: null });
   assert.equal(s.calls.launch, 0);
   await s.admin.post('/api/admin/compute/access', { email: NEW_EMAIL, enabled: true });
-  const ok = await fetch(`${s.f.origin}/v1/leases/${lease.ref}/start`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } });
+  const ok = await fetch(`${s.f.origin}/v1/leases/${lease.ref}/start`, { method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Idempotency-Key': 'start-2' } });
   assert.equal(ok.status, 200);
   assert.equal(s.calls.launch, 1);
   assert.equal(get(s.db, 'SELECT backend FROM compute_leases WHERE ref = ?', lease.ref).backend, 'main');

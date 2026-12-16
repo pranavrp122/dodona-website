@@ -129,11 +129,13 @@ async function createAccount(form) {
 
 // Account detail
 function eventsFor(detail) {
-  const events = state.eventRef ? detail.events.filter(e => e.orderRef === state.eventRef) : detail.events;
+  // supplier webhook events carry the contract, so one order's events are those on its contract
+  const contractId = detail.orders.find(o => o.ref === state.eventRef)?.contractId;
+  const events = state.eventRef ? detail.events.filter(e => e.orderRef === state.eventRef || (contractId && e.payload?.contract?.id === contractId)) : detail.events;
   const acts = state.eventRef ? `<button type="button" class="btn btn-sm" data-act="events-all">${v.icon('x')}<span>Show all</span></button>` : '';
   return v.container({
     id: 'a-d-events', title: state.eventRef ? `Neocloud messages for ${state.eventRef}` : 'Integration events', iconName: 'activity', count: events.length, acts,
-    desc: 'The messages Dodona and the neocloud exchanged for this account.',
+    desc: 'The webhooks Dodona sent the supplier about this account’s contracts.',
     body: `<div class="a-tall">${v.table('Integration events', v.EVENT_HEADS, v.eventRows(events), 'No events yet.')}</div>`,
   });
 }
@@ -144,12 +146,12 @@ function accountDetailHtml(d) {
   return `<div class="c-grid">
     ${v.container({ id: 'a-d-contact', title: 'Contact', iconName: 'users', span: 'c-s5', desc: `${v.roleText(a.role)} · ${a.company || a.email}`, body: `<div class="a-pills">${v.kybPill(a.kyb)}${v.stagePill(a.stage)}</div>${v.contactCard(a)}` })}
     ${v.container({ id: 'a-d-notes', title: 'Notes', iconName: 'message-square', count: d.notes.length, span: 'c-s7', desc: 'Newest first. Only admins see these.', body: `<div class="c-ctr-b">${v.notesList(d.notes)}${v.noteForm()}</div>` })}
-    ${v.container({ id: 'a-d-clock', title: 'Demo clock', iconName: 'calendar-clock', span: provider ? 'c-s5' : 'c-s12', desc: 'Where this account\'s demo time and index scenario stand.', body: `<div id="a-clock-body">${v.clockCard(a, false)}</div>` })}
+    ${v.container({ id: 'a-d-clock', title: 'Demo clock', iconName: 'calendar-clock', span: provider ? 'c-s5' : 'c-s12', desc: 'Where this account\'s demo time stands.', body: `<div id="a-clock-body">${v.clockCard(a, false)}</div>` })}
     ${provider ? v.container({ id: 'a-d-neocloud', title: 'Neocloud', iconName: 'server', span: 'c-s7', desc: 'The neocloud this provider login runs.', body: v.neocloudCard(d.neocloud) }) : ''}
     <div class="c-s12" id="a-d-activity-slot">${v.activityPanel(state.act)}</div>
     ${v.container({ id: 'a-d-orders', title: 'Orders', iconName: 'layers', count: d.orders.length, span: 'c-s12', body: v.table('Orders', v.orderHeads(false), v.orderRows(d.orders), 'No orders yet.') })}
     ${v.container({ id: 'a-d-payments', title: 'Payments', iconName: 'credit-card', count: d.payments.length, span: 'c-s12', desc: 'Card payments. Only the brand and last four digits are kept.', body: v.table('Payments', v.PAYMENT_HEADS, v.paymentRows(d.payments), 'No payments yet.') })}
-    ${v.container({ id: 'a-d-payouts', title: 'Payouts', iconName: 'receipt', count: d.payouts.length, span: 'c-s12', desc: 'Through the escrow agent.', body: v.table('Payouts', v.PAYOUT_HEADS, v.payoutRows(d.payouts), 'No payouts yet.') })}
+    ${v.container({ id: 'a-d-payouts', title: 'Money movements', iconName: 'receipt', count: d.payouts.length, span: 'c-s12', desc: 'Ledger movements to and from this account, through the escrow agent.', body: v.table('Money movements', v.PAYOUT_HEADS, v.payoutRows(d.payouts), 'Nothing has moved yet.') })}
     ${v.container({ id: 'a-d-emails', title: 'Emails sent', iconName: 'mail', count: d.emails.length, span: 'c-s12', desc: 'Every email sent to this account.', body: `<div class="a-tall">${v.table('Emails', v.EMAIL_HEADS, v.emailRows(d.emails), 'No emails yet.')}</div>` })}
     <div class="c-s12" id="a-d-events-slot">${eventsFor(d)}</div>
   </div>`;

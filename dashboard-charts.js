@@ -1,4 +1,4 @@
-/** Console charts in the browser: the hover and keyboard read-out on line charts, and the what-if payoff on the window average. */
+/** Console charts in the browser: the hover and keyboard read-out on line charts, and the what-if on the supplier's posted rate. */
 import * as v from '/dashboard-view.js';
 
 const esc = v.escapeHtml;
@@ -55,56 +55,56 @@ export function attachHover(wrap, points, describe) {
   });
 }
 
-/* ---------- what-if on the window average ---------- */
+/* ---------- what-if on the supplier's posted rate ---------- */
 const round05 = value => Math.max(0.05, Math.round(value / 0.05) * 0.05);
 const lockLike = kind => kind === 'lock' || kind === 'offtake';
 
-/** Inputs for one position's payoff: strike, hours, premium paid, the expected window average and a slider range around them. */
+/** Inputs for one position's what-if: strike, remaining hours, fee paid, today's posted rate and a slider range around them. */
 export function whatIfModel(p) {
   const val = p.valuation;
-  const hours = lockLike(p.kind) ? val.remainingHours : val.totalHours ?? val.remainingHours;
+  const hours = val.remainingHours;
   const strike = p.pricePerGpuHour;
-  const expected = Number.isFinite(val.forwardAvg) ? val.forwardAvg : strike;
+  const posted = Number.isFinite(val.postedRate) ? val.postedRate : strike;
   return {
-    kind: p.kind, strike, hours, expected,
+    kind: p.kind, strike, hours, expected: posted,
     premiumPerHour: p.premiumPerGpuHour || 0,
-    premiumPaid: lockLike(p.kind) ? 0 : val.premiumPaid ?? (p.premiumPerGpuHour || 0) * hours,
-    lo: round05(Math.min(strike, expected) * 0.5), hi: round05(Math.max(strike, expected) * 1.5),
+    premiumPaid: lockLike(p.kind) ? 0 : val.premiumPaid ?? 0,
+    lo: round05(Math.min(strike, posted) * 0.5), hi: round05(Math.max(strike, posted) * 1.5),
   };
 }
 
-function outputs(m, avg) {
-  const r = v.payoffAt(m.kind, avg, m);
-  const atExpected = v.payoffAt(m.kind, m.expected, m).net;
+// Billed rate, the saving against no cap and the net after the fee, for the remaining hours at posted rate `rate`.
+function outputs(p, m, rate) {
+  const r = v.rateOutcome(p, rate);
   if (lockLike(m.kind)) {
-    return [['Saving against the window average', v.signedUsd(r.net), 'Negative when the average ends below the fixed price'],
-      ['Compute bill at the fixed price', v.usd(m.strike * m.hours), 'Whatever the index does'],
-      ['At the expected average', v.signedUsd(atExpected), `${v.perHour(m.expected)}/GPU-h`]];
+    return [['Billed rate', `${v.perHour(r.billed)}/GPU-h`, 'Your fixed price at any posted rate'],
+      ['Saving against the posted rate', v.signedUsd(r.saving), `Negative when the posted rate is below ${v.perHour(m.strike)}`],
+      ['Compute bill for the hours left', v.usd(r.bill), `${v.hoursText(r.hours)} at the fixed price`]];
   }
-  const cap = m.kind === 'call';
-  return [[cap ? 'Cap payoff' : 'Floor payout', v.usd(r.payoff), 'Never below zero'],
-    ['Net after the fee', v.signedUsd(r.net), `Down to ${v.usd(-m.premiumPaid)} when it is not needed`],
-    ['At the expected average', v.signedUsd(atExpected), `Net, at ${v.perHour(m.expected)}/GPU-h`]];
+  const fixedStrike = p.valuation.referenceType === 'fixed_strike';
+  return [['Billed rate', `${v.perHour(r.billed)}/GPU-h`, fixedStrike ? 'The cap at any rate, as a fixed-strike contract' : 'The lower of the cap and the posted rate'],
+    ['Saving against no cap', v.signedUsd(r.saving), `${v.hoursText(r.hours)} at ${v.perHour(rate)} against ${v.perHour(r.billed)}`],
+    ['Net after the fee', v.signedUsd(r.saving - m.premiumPaid), `The ${v.usd(m.premiumPaid)} fee is already paid and held`]];
 }
 
-/** The slider label, the payoff chart and the three read-outs for window average `avg`. */
-export function whatIfParts(p, avg) {
+/** The slider label, the chart and the three read-outs at posted rate `rate`. */
+export function whatIfParts(p, rate) {
   const m = whatIfModel(p);
-  const value = Math.min(Math.max(avg ?? m.expected, m.lo), m.hi);
+  const value = Math.min(Math.max(rate ?? m.expected, m.lo), m.hi);
   const move = (value / m.expected - 1) * 100;
   return {
     value, m,
-    label: `${esc(v.perHour(value))}/GPU-h <span class="d-muted">(${move >= 0 ? '+' : '−'}${Math.abs(move).toFixed(0)}% on the expected ${esc(v.perHour(m.expected))})</span>`,
+    label: `${esc(v.perHour(value))}/GPU-h <span class="d-muted">(${move >= 0 ? '+' : '−'}${Math.abs(move).toFixed(0)}% on today's ${esc(v.perHour(m.expected))})</span>`,
     chart: v.payoffChart({ ...m, current: value }),
-    out: outputs(m, value).map(([t, d, note]) => `<div><dt>${esc(t)}</dt><dd>${esc(d)}</dd><small>${esc(note)}</small></div>`).join(''),
+    out: outputs(p, m, value).map(([t, d, note]) => `<div><dt>${esc(t)}</dt><dd>${esc(d)}</dd><small>${esc(note)}</small></div>`).join(''),
   };
 }
 
-export function whatIfBlock(p, avg) {
-  const w = whatIfParts(p, avg);
-  const key = lockLike(w.m.kind) ? '<li><i></i>Saving against the window average</li>'
-    : `<li><i></i>${w.m.kind === 'call' ? 'Cap payoff' : 'Floor payout'}</li><li><i class="is-net"></i>Net after the fee</li>`;
-  return `<div class="d-whatif" data-tour="what-if"><label for="d-whatif">If the window average ends at <span id="d-whatif-label">${w.label}</span></label>
+export function whatIfBlock(p, rate) {
+  const w = whatIfParts(p, rate);
+  const key = lockLike(w.m.kind) ? '<li><i></i>Saving against the posted rate</li>'
+    : '<li><i></i>Saving against no cap</li><li><i class="is-net"></i>Net after the fee</li>';
+  return `<div class="d-whatif" data-tour="what-if"><label for="d-whatif">If the supplier posts <span id="d-whatif-label">${w.label}</span></label>
     <input type="range" id="d-whatif" min="${w.m.lo.toFixed(2)}" max="${w.m.hi.toFixed(2)}" step="${SLIDER_STEP}" value="${w.value.toFixed(2)}" aria-describedby="d-whatif-out">
     <div id="d-whatif-chart">${w.chart}</div>
     <ul class="p-key">${key}<li><i class="is-be"></i>Break-even</li></ul>

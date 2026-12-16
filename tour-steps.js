@@ -14,10 +14,10 @@ export const homeTour = [
   { target: '[data-tour="quote"]', title: 'Your quote', body: 'The fee pays for the protection, and it is all you pay now. Underneath is the most you would pay for the compute if you use it.', placement: 'left' },
   { target: '#co-buy', title: 'Buy protection', body: 'When it looks right, press Buy protection. You get a short review to confirm, then a receipt with a link to your dashboard. No money moves on this page.' },
   { target: '[data-tour="preview"]', title: 'The dashboard', body: 'A short recording of the dashboard you get after booking. It shows what each contract is worth today, the details of one position and how checkout looks. The link under it opens a sample account to try yourself.' },
-  { target: '[data-tour="costs"]', title: 'What it costs in practice', body: 'Two worked examples for the same contract. If the price rises to $4 an hour, you save $80. If it falls to $2, you rent elsewhere and are only out the $20 you paid upfront.' },
+  { target: '[data-tour="costs"]', title: 'What it costs in practice', body: 'Two worked examples for the same contract, priced by the engine. If the supplier’s rate rises above the cap, each hour bills at the cap. If it falls, each hour bills at the lower rate and the fee is what the protection cost.' },
   { target: '[data-tour="renters"]', title: 'If you rent GPUs', body: 'A cap puts a ceiling on your GPU bill and holds the capacity for you. You pay one fee up front, and if prices fall you rent somewhere cheaper instead.' },
   { target: '[data-tour="providers"]', title: 'If you run a neocloud', body: 'Providers earn an upfront fee on capacity they reserve and keep it whatever prices do. Each cap books a block ahead of time, so you can see demand months out.' },
-  { target: '[data-tour="resale"]', title: 'If plans change', body: 'Do not need the hours any more? List them for another user to buy. You set the asking price and see exactly what you would get after the fee before you accept.' },
+  { target: '[data-tour="resale"]', title: 'If plans change', body: 'Do not need the hours any more? Transfer the contract to an account you name, at a price you agree. The new holder takes delivery on the same terms.' },
   { target: '[data-tour="faq"]', title: 'Questions', body: 'Short answers to what people ask most, like whether this is insurance, how you would get the compute and what the fees are. Tap a question to open it.' },
   { target: '#waitlist-form', title: 'Get early access', body: 'Leave your email and we will tell you when you can book for real. A line about what you would use it for helps us build the right thing.' },
 ];
@@ -58,10 +58,10 @@ const consoleSteps = [
   { target: sec('d-chart-h'), title: 'Value over time', body: 'The top line is what your hours would cost at market prices and the lower one is what you committed to pay. The gap is your Dodona Value. The buttons from 1D to All change the range.', before: overview(sec('d-chart-h')) },
   { target: sec('d-alerts-mini-h'), title: 'Alerts', body: 'Things worth a look, like a big price move or a deadline coming up. The full list is under Alerts in the menu.', before: overview(sec('d-alerts-mini-h')) },
   { target: `${sec('d-ledger-h')}:has([data-row])`, title: 'Positions', body: 'Every price cap, fixed price and offtake you hold, one per row. Click a row to open its details underneath.', before: openFirstPosition, when: hasPositions },
-  { target: '[data-tour="detail-head"]', title: 'The position you picked', body: 'Its name, where it stands and what you can do next. Before the window starts you can use the hours yourself or resell them. Open the order shows its full history.', before: openFirstPosition, when: hasPositions },
-  { target: '[data-tour="terms"]', title: 'Term sheet', body: 'Every detail of the contract in one place, with the GPUs, the window, the price you locked in, today\'s index price and who supplies the compute.', before: openFirstPosition, when: hasPositions },
-  { target: '[data-tour="what-if"]', title: 'What if', body: 'Drag the slider to try a different average price for the window and see what this contract would be worth to you. It is the quickest way to see where it starts to pay off.', before: openFirstPosition, when: hasPositions },
-  { target: '.d-rail [data-nav="orders"]', title: 'Orders', body: 'Every order you have placed, from payment through delivery to settlement. Open one for its timeline, the emails it sent and what the GPU provider saw.', placement: 'right', before: overview(sec('d-hero-h')) },
+  { target: '[data-tour="detail-head"]', title: 'The position you picked', body: 'Its name, where it stands and what you can do next. Before claim-by you claim the GPUs you need, or transfer the contract to an account you name. Open the order shows its full history.', before: openFirstPosition, when: hasPositions },
+  { target: '[data-tour="terms"]', title: 'Term sheet', body: 'Every detail of the contract in one place, with the GPUs, the window, the cap you locked in, the claim-by date and who supplies the compute.', before: openFirstPosition, when: hasPositions },
+  { target: '[data-tour="what-if"]', title: 'What if', body: 'Drag the slider to try a different posted rate from the supplier. Each hour bills at the lower of the cap and that rate, so you see what you would pay and what the cap saves.', before: openFirstPosition, when: hasPositions },
+  { target: '.d-rail [data-nav="orders"]', title: 'Orders', body: 'Every order you have placed, from payment through claim and delivery to settlement. Open one for its timeline, the emails it sent and what the GPU provider saw.', placement: 'right', before: overview(sec('d-hero-h')) },
   { target: '.d-rail [data-nav="offers"]', title: 'Offers', body: 'This is where you buy. GPU providers post price caps and fixed prices on real blocks of GPUs, and you can price your own dates too.', placement: 'right' },
   { target: sec('d-mail-h'), title: 'Emails', body: 'Every receipt, confirmation and settlement notice the platform sent you.', before: go('#emails', sec('d-mail-h')) },
   { target: sec('d-set-bill'), title: 'Billing and statements', body: 'Under Settings you can see what you have been billed and when the next invoice is due. Monthly statements sit just below, and both download as a spreadsheet.', before: go('#settings', sec('d-set-bill')) },
@@ -75,8 +75,8 @@ export const dashboardTour = [
 
 export const lenderTour = [
   clockStep('This is a demo, so you can move time forward and watch the loans and the GPU prices behind them change. Everything on the page catches up as the date moves.'),
-  { target: sec('d-shock-h'), title: 'Rent shock', body: 'Start here. Slide this to imagine GPU rents falling by up to 40% and watch what happens to every fleet you have lent against.', before: go('#lender', sec('d-shock-h')) },
-  { target: sec('d-fleets-h'), title: 'Loan-to-value', body: 'Each row is a loan backed by GPUs. Loan-to-value (LTV) is the loan divided by what the fleet is worth. Under 60% is comfortable, and 75% or more is a breach.', before: go('#lender', sec('d-fleets-h')) },
+  { target: sec('d-lender-h'), title: 'Contracted fee income', body: 'Start here. The fees contracted on the fleets you have lent against, and the GPU-hours committed behind them, split into what is held until delivery and what is already released.', before: go('#lender', sec('d-lender-h')) },
+  { target: sec('d-fleets-h'), title: 'Facilities', body: 'Each row is a facility backed by GPUs, with its fee income and committed GPU-hours, held and released.', before: go('#lender', sec('d-fleets-h')) },
   ...consoleSteps,
 ];
 
@@ -84,17 +84,18 @@ export const lenderTour = [
 const providerReady = () => waitFor('body[data-portal="loaded"]', 8000);
 
 export const providerTour = [
-  { target: '#p-clock', title: 'The demo clock', body: 'This is a demo, so you can move time forward. Reservations confirm, windows start, usage gets reported and payouts land as the date moves.', before: providerReady },
-  { target: sec('p-cap-h'), title: 'Capacity', body: 'Your GPUs by type and region, with how many are held for Dodona orders and how many are still free to rent out.', before: go('#overview', sec('p-cap-h')) },
-  { target: sec('p-inc-h'), title: 'Income', body: 'What you have earned this month and in total, from premiums and compute bills. It is all paid out through the escrow agent.', before: go('#overview', sec('p-inc-h')) },
-  { target: sec('p-in-h'), title: 'Orders to confirm', body: 'When a buyer pays, the request lands here. Confirm holds the GPUs for their window. Decline releases them and the buyer gets a refund.', before: go('#orders', sec('p-in-h')) },
-  { target: sec('p-con-h'), title: 'Contracts', body: 'Caps you sell earn an upfront fee on capacity you reserve. Floors you buy protect your revenue if prices drop. Value shows which way each one is leaning.', before: go('#contracts', sec('p-con-h')) },
-  { target: sec('p-wi-h'), title: 'What if', body: 'Drag the slider to pick an average price for the window and see every contract at once. A sold cap costs you more as prices rise. A bought floor pays more as they fall.', before: go('#contracts', sec('p-wi-h')) },
-  { target: sec('p-stl-h'), title: 'Settlements and payouts', body: 'When a window ends, the contract settles on the average daily price and its statement shows up here. Payouts underneath show what has been paid and what is still due.', before: go('#settlements', sec('p-stl-h')) },
-  { target: sec('p-ev-h'), title: 'Message log', body: 'Every message between Dodona and your systems, newest first. Open one to see the exact data, which helps a lot when you are wiring up your side.', before: go('#integration', sec('p-ev-h')) },
+  { target: '#p-clock', title: 'The demo clock', body: 'This is a demo, so you can move time forward. Buyers claim, windows start, availability gets recorded and the held fee is released as the date moves.', before: providerReady },
+  { target: sec('p-cap-h'), title: 'Capacity', body: 'Your GPUs by type and region, with how many are reserved by booked contracts and how many are still free to rent out.', before: go('#overview', sec('p-cap-h')) },
+  { target: sec('p-inc-h'), title: 'Fee held and released', body: 'The fee held until delivery against what has been released to you, then the advances and releases this month and in total. It all moves through the escrow agent.', before: go('#overview', sec('p-inc-h')) },
+  { target: sec('p-pend-h'), title: 'Advance tier', body: 'Part of your fee share is advanced the moment a buyer books. The share rises with your clean deliveries, and a delivery failure resets the count.', before: go('#overview', sec('p-pend-h')) },
+  { target: sec('p-in-h'), title: 'Booked contracts', body: 'Capacity is reserved at booking, so there is nothing to confirm. Each buyer claims all or part of the GPUs by claim-by, and whatever is not claimed comes back to you.', before: go('#orders', sec('p-in-h')) },
+  { target: sec('p-con-h'), title: 'Contracts', body: 'Every price cap and fixed price sold on your GPUs, with the fee held until delivery and the fee already released to you.', before: go('#contracts', sec('p-con-h')) },
+  { target: sec('p-wi-h'), title: 'Exposure by day', body: 'For each day ahead, the GPUs reserved and claimed, the most those hours can bill at their caps, and the fee held and released on contracts live that day.', before: go('#contracts', sec('p-wi-h')) },
+  { target: sec('p-stl-h'), title: 'Settlements and payouts', body: 'When a contract closes its statement shows up here, with the compute bill and what was paid to you. Payouts underneath list every amount released to you.', before: go('#settlements', sec('p-stl-h')) },
+  { target: sec('p-ev-h'), title: 'Message log', body: 'Every webhook Dodona sent your systems, newest first. Open one to see the exact data, which helps a lot when you are wiring up your side.', before: go('#integration', sec('p-ev-h')) },
   { target: sec('p-key-h'), title: 'API key', body: 'Your systems sign their calls to Dodona with this key. A new key is only shown once, so copy it somewhere safe when you regenerate it.', before: go('#integration', sec('p-key-h')) },
-  { target: sec('p-hook-h'), title: 'Webhook and the guide', body: 'Tell us where to send reservation requests. The guide, one click away, walks through every message and what your side should send back.', before: go('#integration', sec('p-hook-h')) },
-  { target: sec('p-res-h'), title: 'Auto-confirm', body: 'Leave this on and requests confirm by themselves when the clock moves. Turn it off if you would rather approve each one yourself in Orders.', before: go('#settings', sec('p-res-h')) },
+  { target: sec('p-hook-h'), title: 'Webhook and the guide', body: 'Tell us where to send contract and delivery events. The guide, one click away, walks through every message and what your side should send back.', before: go('#integration', sec('p-hook-h')) },
+  { target: sec('p-res-h'), title: 'Advance tiers', body: 'The full ladder of advance tiers, from your first booking to the top tier.', before: go('#settings', sec('p-res-h')) },
 ];
 
 /* ---------- admin portal (/admin) ---------- */
@@ -127,33 +128,35 @@ const pageReady = () => waitFor('body[data-ready="1"]', 8000);
 const shown = id => () => document.getElementById(id)?.hidden === false;
 
 export const orderTour = [
-  { target: sec('od-tl-h'), title: 'Where it stands', body: 'The order\'s journey from payment to settlement. The highlighted step is where it is now, and it moves along as each date passes.', before: async () => { await pageReady(); await waitFor('#od-body', 5000); } },
-  { target: '#od-choice-box', when: shown('od-choice-box'), title: 'Use or resell', body: 'Before the window starts, choose whether you will use the hours yourself or resell them to someone else.' },
-  { target: '#od-list-box', when: shown('od-list-box'), title: 'Your listing', body: 'When you resell, the hours go on the board. Bids come in from buyers, and you can counter or accept the best one.' },
-  { target: '#od-settle-box', when: shown('od-settle-box'), title: 'Settlement statement', body: 'Once the window closes, this shows the average price over the window, what you were billed and what you saved.' },
-  { target: sec('od-terms-h'), title: 'Term sheet', body: 'The contract itself, with the GPUs, window, price and who supplies the compute.' },
-  { target: sec('od-pay-h'), title: 'Payouts', body: 'Every payment tied to this order and whether it has gone out yet. Money always moves through the escrow agent, never through Dodona.' },
-  { target: '#od-events-box', title: 'What the neocloud saw', body: 'The messages Dodona and the GPU provider swapped about this order. Open it to read each one.', placement: 'top' },
+  { target: sec('od-tl-h'), title: 'Where it stands', body: 'The contract\'s journey from booking through claim and delivery to settlement. The highlighted step is where it is now, and every transition is listed underneath with its date.', before: async () => { await pageReady(); await waitFor('#od-body', 5000); } },
+  { target: '#od-claim-box', when: shown('od-claim-box'), title: 'Claim the GPUs', body: 'By claim-by, claim all of the GPUs or part of them. Claimed GPUs are take-or-pay for the window, and whatever you do not claim lapses with its fee kept.' },
+  { target: '#od-transfer-box', when: shown('od-transfer-box'), title: 'Transfer it', body: 'Plans changed? Name another account and a price. When they accept and pay, they hold the contract on the same terms.' },
+  { target: '#od-usage-box', when: shown('od-usage-box'), title: 'Hourly availability', body: 'What the supplier made available each hour. If an hour looks wrong, dispute it within the dispute window.' },
+  { target: '#od-settle-box', when: shown('od-settle-box'), title: 'Settlement statement', body: 'Once the window and the dispute window close, this shows the hours delivered, the compute bill and any refund or make-whole.' },
+  { target: sec('od-terms-h'), title: 'Term sheet', body: 'The contract itself, with the delivery spec, claim-by, take-or-pay, how the held fee is released, the cancellation schedule and make-whole.' },
+  { target: sec('od-pay-h'), title: 'Money movements', body: 'Every amount tied to this order and where it went. Money always moves through the escrow agent, never through Dodona.' },
+  { target: '#od-events-box', title: 'What the neocloud saw', body: 'The webhooks Dodona sent the GPU provider about this contract. Open it to read each one.', placement: 'top' },
 ];
 
 export const ordersTour = [
   { target: '#or-tabs', title: 'Filter', body: 'Show everything, only open orders, settled ones, or those still waiting for payment.', before: pageReady },
-  { target: sec('or-h'), title: 'Your orders', body: 'Newest first, with where each one stands. Open any order for its timeline, term sheet and payouts.' },
+  { target: '#or-in-box', when: shown('or-in-box'), title: 'Transfers to you', body: 'When another account names you, the transfer waits here. Accept and pay their price by card, and the contract is yours on the same terms.' },
+  { target: sec('or-h'), title: 'Your orders', body: 'Newest first, with where each one stands. Open any order for its timeline, term sheet and money movements.' },
   { target: '#p-content a[href="/offers"]', title: 'Place another', body: 'Ready for more? This opens the offers board, where every order starts.', placement: 'left' },
 ];
 
 export const offersTour = [
-  { target: '#of-filters', title: 'Narrow it down', body: 'Filter the board by GPU, region or the kind of protection you want.', before: async () => { await pageReady(); await waitFor('#of-rows a[href^="/checkout"]', 5000); } },
-  { target: '#of-rows tr:first-child', title: 'An offer', body: 'Each row is a block of GPUs from a provider, with the window, the price, the premium you pay now and the break-even, the average price where it starts paying for itself.' },
-  { target: '#of-rows a[href^="/checkout"]', title: 'Take this offer', body: 'Found one you like? This takes you to checkout, where you choose how many GPUs and pay with a test card.', placement: 'left' },
+  { target: '#of-filters', title: 'Narrow it down', body: 'Filter the board by GPU, region or the kind of contract you want.', before: async () => { await pageReady(); await waitFor('#of-rows a[href^="/checkout"]', 5000); } },
+  { target: '#of-rows tr:first-child', title: 'An offer', body: 'Each row is a block of GPUs from a provider, with the window, the price, the fee for a cap or the deposit for a fixed price, and the break-even.' },
+  { target: '#of-rows a[href^="/checkout"]', title: 'Take this offer', body: 'Found one you like? This takes you to checkout, where you choose how many GPUs and pay with a test card. Price floors are indicative and go to a quote request.', placement: 'left' },
   { target: '#custom', title: 'Price your own', body: 'Nothing on the board fits? Pick the GPU, the dates and a price, and you get a quote from the same model the board uses.' },
 ];
 
 export const checkoutTour = [
   { target: sec('co-qty-h'), title: 'How many', body: 'Choose how many GPUs you want from this block. The summary updates as you type.', before: async () => { await pageReady(); await waitFor('#co-body', 4000); } },
-  { target: sec('co-sum-h'), title: 'Order summary', body: 'Before you pay you see the premium, the Dodona share inside it and what you pay today. A fixed price has nothing to pay now. For a cap, it also shows the break-even price.', placement: 'left' },
+  { target: sec('co-sum-h'), title: 'Order summary', body: 'Before you pay you see the fee, the Dodona share inside it and what you pay today. A fixed price takes its deposit now instead. For a cap, it also shows the break-even price.', placement: 'left' },
   { target: '[data-tour="test-cards"]', title: 'Test cards', body: 'Use a test card here. 4242 4242 4242 4242 goes through, and the other two show what a decline looks like.' },
-  { target: '#co-pay', title: 'Pay', body: 'Paying takes you straight to your new order, where you can follow it from reservation to settlement.' },
+  { target: '#co-pay', title: 'Pay', body: 'Paying takes you straight to your new order, where you can follow it from booking through claim to settlement.' },
 ];
 
 /* ---------- which tour belongs to which page ---------- */

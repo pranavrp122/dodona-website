@@ -84,7 +84,7 @@
 .p-lines>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--c-grid);font-size:13.5px}
 .p-lines dt{color:var(--c-muted)}
 .p-lines dt small{display:block;font-size:12px}
-.p-lines dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.p-lines dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
 .p-lines>div.is-total{border-bottom:0;border-top:2px solid var(--c-text);margin-top:4px}
 .p-lines>div.is-total dt{color:var(--c-text);font-weight:600}
 .p-lines>div.is-total dd{font-size:18px}
@@ -100,7 +100,7 @@
 .p-tabs{display:flex;flex-wrap:wrap;gap:6px}
 
 /* order detail */
-.p-timeline{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));list-style:none;margin:0;padding:18px 16px 14px}
+.p-timeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;margin:0;padding:18px 16px 14px}
 .p-step{position:relative;display:grid;justify-items:center;align-content:start;gap:6px;text-align:center;font-size:12.5px;color:var(--c-muted)}
 .p-step::before{content:"";position:absolute;top:17px;left:calc(-50% + 20px);right:calc(50% + 20px);height:2px;background:var(--c-border)}
 .p-step:first-child::before{display:none}
@@ -111,7 +111,16 @@
 .p-step.is-done::before,.p-step.is-now::before{background:var(--c-accent)}
 .p-step.is-now .p-dot{border-color:var(--c-accent);color:var(--c-accent-ink);background:var(--c-accent-tint);box-shadow:0 0 0 4px color-mix(in srgb,var(--c-accent) 18%,transparent)}
 .p-step.is-now b{color:var(--c-accent-ink)}
+.p-timeline.is-short{grid-template-columns:repeat(3,minmax(0,1fr))}
 .p-exit{margin:0 16px 14px}
+.p-history:empty{display:none}
+.p-hist{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:8px 10px;border:1px solid var(--c-border);border-radius:6px;background:var(--c-surface-2);font-size:13px}
+.p-hist small{color:var(--c-muted);white-space:nowrap}
+.p-fees{display:grid;gap:8px;padding-top:0}
+.p-fee-dl{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;margin:0;font-size:13px}
+.p-fee-dl dt{color:var(--c-muted)}
+.p-fee-dl dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.p-tr-card{padding:0}
 .p-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--gap);align-items:start}
 .p-choice{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:16px}
 .p-choice button{display:grid;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--c-border-strong);border-radius:var(--radius);background:var(--c-surface);color:var(--c-text);font:inherit;cursor:pointer}
@@ -221,7 +230,7 @@
   .p-acct-btn .d-kyb{display:none}
   .c-top .c-brand{display:none}
   .ic.p-acct-ic{display:block;width:18px;height:18px}
-  .p-timeline{grid-template-columns:repeat(5,minmax(60px,1fr));overflow-x:auto;padding-inline:8px}
+  .p-timeline{grid-template-columns:repeat(4,minmax(60px,1fr));overflow-x:auto;padding-inline:8px}
   .p-step{font-size:11.5px}
   .p-choice{grid-template-columns:minmax(0,1fr)}
   .p-card-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
@@ -230,4 +239,6 @@
   .p-mail-body{padding-left:16px}
   .p-filters .field{min-width:0;flex:1 1 140px}
 }
+/* on a phone the account and clock buttons drop their chevrons so the top bar fits; the account aria-label still names the company */
+@media(max-width:480px){.p-acct-btn .c-acct-text,.p-acct-btn .p-chev,.p-clock-btn .p-chev{display:none}.p-acct-btn{padding-left:6px;padding-right:0}}
 @media(max-width:420px){.p-clock-btn b{font-size:12px}.c-th-lbl{display:none}}

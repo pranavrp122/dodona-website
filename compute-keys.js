@@ -7,7 +7,7 @@ const state = { keys: [], armed: '', secret: '', leaseRef: '', onChange: null };
 
 const curlLines = (origin, ref) => [
   `curl -H "Authorization: Bearer $DODONA_API_KEY" ${origin}/v1/leases`,
-  `curl -X POST -H "Authorization: Bearer $DODONA_API_KEY" ${origin}/v1/leases/${ref}/start`,
+  `curl -X POST -H "Authorization: Bearer $DODONA_API_KEY" -H "Idempotency-Key: $(uuidgen)" ${origin}/v1/leases/${ref}/start`,
   `curl -H "Authorization: Bearer $DODONA_API_KEY" ${origin}/v1/leases/${ref}`,
 ].join('\n');
 

@@ -1,5 +1,5 @@
-// Provider flow in a real browser against the platform API: sign in as Northwind, confirm an order the seeded buyer pays for,
-// advance the buyer's demo clock through settlement in a second context, check payouts, and screenshot every screen in both themes.
+// Provider flow in a real browser against the platform API: sign in as Northwind, see capacity, fees and the advance tier,
+// watch a contract the seeded buyer books and claims, run the buyer's clock to settlement, check releases, and screenshot every screen in both themes.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -54,56 +54,51 @@ try {
   check(await buyerPage.locator('#p-gate').isVisible(), 'buyer sees the sign-in-as-provider page');
   check((await buyer.request.get(`${origin}/api/provider/overview`)).status() === 403, 'provider API refuses a buyer');
 
-  // The provider turns auto-confirm off so the order waits for a decision.
+  // The provider portal opens on capacity, the fee held against released and the advance tier.
   const provider = await signedIn('ops@northwind.example', { viewport: { width: 1440, height: 1000 }, recordVideo: { dir: OUT, size: { width: 1440, height: 1000 } } });
   const page = await provider.newPage();
   watch(page);
-  await open(page, "settings");
-  await page.waitForSelector('body[data-portal="loaded"]');
-  if (await page.locator('#p-auto').isChecked()) {
-    await page.locator('#p-auto').uncheck();
-    await page.waitForFunction(() => document.querySelector('#d-toasts').textContent.includes('Auto-confirm off'));
-  }
-  check((await call(provider, 'GET', '/api/provider/settings')).neocloud.autoConfirm === false, 'auto-confirm saved off');
+  await open(page, 'overview');
+  check(/Released to you/.test(await page.locator('#p-fees').innerText()) && /Held until delivery/.test(await page.locator('#p-fees').innerText()), 'overview shows the fee held against released');
+  check(/clean deliver/.test(await page.locator('#p-tier').innerText()), 'overview shows the advance tier and clean-delivery count');
+  check(await page.locator('#p-capacity .p-cap-row').count() > 0, 'overview shows capacity');
 
-  // The buyer takes a Northwind cap offer and pays with the test card.
+  // The buyer takes a Northwind cap offer and pays; capacity is reserved at booking, so nothing waits for the provider.
   const { offers } = await call(buyer, 'GET', '/api/offers');
-  const offer = offers.find(o => /northwind/i.test(o.neocloud.name) && o.kind === 'cap') || offers.find(o => /northwind/i.test(o.neocloud.name));
-  check(Boolean(offer), 'a Northwind offer is on the board');
+  const offer = offers.find(o => /northwind/i.test(o.neocloud.name) && o.kind === 'cap');
+  check(Boolean(offer), 'a Northwind cap offer is on the board');
   const { order } = await call(buyer, 'POST', '/api/orders', { offerId: offer.id, count: offer.minGpus || 8 });
   await call(buyer, 'POST', `/api/orders/${order.ref}/pay`, { card: { number: '4242424242424242', expMonth: 12, expYear: 2030, cvc: '123', name: 'Sample Labs' } });
 
-  // The provider sees it incoming and confirms.
-  await open(page, "orders");
-  await page.waitForSelector('body[data-portal="loaded"]');
+  await open(page, 'orders');
   const row = page.locator(`#p-incoming tr[data-ref="${order.ref}"]`);
   await row.waitFor();
-  check((await row.innerText()).includes('Holds'), 'incoming row shows the capacity it holds');
-  await page.screenshot({ path: `${OUT}flow-1-incoming.png`, fullPage: true });
-  await row.getByRole('button', { name: 'Confirm' }).click();
-  await page.locator(`#p-active tr[data-ref="${order.ref}"]`).waitFor();
-  check(true, 'confirmed order moves to active');
-  await open(page, "integration");
-  await page.waitForSelector('body[data-portal="loaded"]');
-  check((await page.locator('#p-events').innerText()).includes('reservation.confirmed'), 'event log shows the confirmation');
+  check(/claims in steps of/.test(await row.innerText()), 'the booked contract shows its claim-by and claim increment');
+  check(await page.locator('[data-act="confirm"], [data-act="decline"], #p-auto').count() === 0, 'no confirm, decline or auto-confirm');
+  await page.screenshot({ path: `${OUT}flow-1-booked.png`, fullPage: true });
+  await open(page, 'contracts');
+  check((await page.locator('#p-contracts').innerText()).includes(order.ref), 'the contract is listed');
+  check(await page.locator('#p-exposure tr').count() > 0 && !/Nothing is reserved/.test(await page.locator('#p-exposure').innerText()), 'exposure by day lists reserved days');
 
-  // The buyer's clock runs the window to settlement, then a few days more so payouts are paid.
-  // "To settlement" stops at the next window end in scope, which may belong to a seeded order, so repeat until ours settles.
-  let detail = await call(buyer, 'GET', `/api/orders/${order.ref}`);
-  for (let step = 0; step < 12 && detail.order.status !== 'settled'; step++) {
-    await call(buyer, 'POST', '/api/demo/advance', { until: 'settlement' });
-    detail = await call(buyer, 'GET', `/api/orders/${order.ref}`);
-  }
-  await call(buyer, 'POST', '/api/demo/advance', { days: 3 });
-  detail = await call(buyer, 'GET', `/api/orders/${order.ref}`);
+  // The buyer claims all of it, then its clock runs past the window and the dispute window.
+  await call(buyer, 'POST', `/api/orders/${order.ref}/claim`, {});
+  await open(page, 'orders');
+  await page.locator(`#p-active tr[data-ref="${order.ref}"]`).waitFor();
+  check(true, 'the claimed contract moves to claimed and delivering');
+  await open(page, 'integration');
+  const log = await page.locator('#p-events').innerText();
+  check(log.includes('contract.booked') && log.includes('contract.claimed'), 'event log shows the booking and the claim');
+  await call(buyer, 'POST', '/api/demo/advance', { to: new Date(Date.parse(order.end) + 73 * 3600000).toISOString() });
+  const detail = await call(buyer, 'GET', `/api/orders/${order.ref}`);
   check(detail.order.status === 'settled', 'order settled');
 
-  await open(page, "settlements");
-  await page.waitForSelector('body[data-portal="loaded"]');
+  await open(page, 'settlements');
   check((await page.locator('#p-settlements').innerText()).includes(order.ref), 'settlement statement listed');
   const payouts = await page.locator('#p-payouts').innerText();
-  check(payouts.includes(order.ref) && payouts.includes('Paid'), 'payouts listed and paid');
+  check(payouts.includes(order.ref) && /Released to the supplier/.test(payouts) && /Advance released/.test(payouts), 'the advance and the release at settlement are listed');
   await page.screenshot({ path: `${OUT}flow-2-settled.png`, fullPage: true });
+  await open(page, 'settings');
+  check(await page.locator('#p-tiers tr').count() >= 2, 'settings lists the advance tiers');
   await page.close();
 
   // Every screen at desktop and phone width in both themes.

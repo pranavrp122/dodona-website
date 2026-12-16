@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { createApp } from '../server.mjs';
 import { renderPage, readSiteSettings } from '../lib/site.mjs';
 import { fixture, listen, close } from './fixture.mjs';
+import { COPY } from '../lib/site-copy.mjs';
+import examples from '../data/examples.json' with { type: 'json' };
 
 test('public discovery works without storage and does not imply live trading or successful signup', async t => {
   const server = createApp({ store: null, siteSettings: readSiteSettings({}) });
@@ -29,7 +31,10 @@ test('public discovery works without storage and does not imply live trading or 
   }
   const site = await (await fetch(origin + '/api/site')).json();
   assert.equal(site.status, 'early_access');
-  for (const capability of ['purchaseProtection', 'trading', 'resale', 'buyback', 'computeAccess']) assert.equal(site.capabilities[capability], false);
+  for (const capability of ['purchaseProtection', 'transfer', 'computeAccess']) assert.equal(site.capabilities[capability], false);
+  for (const gone of ['trading', 'resale', 'buyback']) assert.ok(!(gone in site.capabilities), `no ${gone} capability`);
+  assert.deepEqual([site.terms.settlement, site.terms.fees, site.terms.refund, site.terms.transfer, site.terms.priceFloor, site.terms.fixedPrice],
+    [COPY.settlement, `${COPY.fee} ${COPY.feeNumbers}`, COPY.refund, COPY.transfer, COPY.floor, COPY.fixedPrice], 'the same sentences as the site');
   assert.equal(site.capabilities.waitlist.requiresUserConsent, true);
   assert.equal(site.capabilities.waitlist.statusUrl, '/api/waitlist/status');
   assert.equal((await fetch(origin + site.capabilities.waitlist.statusUrl)).status, 503);
@@ -78,7 +83,17 @@ test('agents can follow the documented token flow without browser JavaScript; li
     assert.deepEqual(await result.json(), { status: 'saved' });
   }
   assert.equal(f.rows.size, 1);
-  assert.equal(f.rows.get(submission.email).interest, 'Business hedging');
+  assert.equal(f.rows.get(submission.email).interest, 'Business hedging', 'an older value is still accepted');
+  for (const [interest, stored] of [['Business budget', 'Business hedging'], ['Personal project', 'Individual trading'], ['Providing capacity', 'Partnership']]) {
+    const { token: fresh } = await (await fetch(f.origin + '/api/waitlist/status')).json();
+    f.advance(2000);
+    const email = `${interest.replace(' ', '-').toLowerCase()}@example.invalid`;
+    assert.equal((await send({ email, token: fresh, interest })).status, 200, interest);
+    assert.equal(f.rows.get(email).interest, stored, 'saved as the value the table allows');
+  }
+  const { token: last } = await (await fetch(f.origin + '/api/waitlist/status')).json();
+  f.advance(2000);
+  assert.equal((await send({ email: 'odd@example.invalid', token: last, interest: 'Hedging' })).status, 422);
   f.rows.clear();
   const guide = await (await fetch(f.origin + '/llms-full.txt')).text();
   assert.ok(guide.includes('user has asked') || guide.includes('user wants to join'));
@@ -87,20 +102,24 @@ test('agents can follow the documented token flow without browser JavaScript; li
   assert.ok(guide.includes('not a URL field'));
 });
 
-test('machine figures match the visible totals and payout examples', async t => {
+test('machine figures come from the pricing engine, add up, and match what the home page shows', async t => {
   const f = await fixture();
   t.after(() => f.cleanup());
   const { example } = await (await fetch(f.origin + '/api/site')).json();
   const html = await (await fetch(f.origin + '/')).text();
-  assert.equal(example.protectionPayment, example.upfrontTotal);
-  assert.ok(!('bookingFee' in example), 'no flat per-order fee');
-  assert.equal(example.gpuHours * example.rentalPricePerGpuHour, example.computePayment);
-  assert.equal(example.computePayment + example.upfrontTotal, example.totalIfUsed);
-  assert.equal(example.resale.salePrice - example.resale.fee, example.resale.sellerPayout);
-  assert.equal(example.buyback.fundedPurchaseValue - example.buyback.deduction, example.buyback.customerPayout);
-  assert.ok(html.includes('$' + example.totalIfUsed + ' total'));
-  assert.ok(html.includes('$' + example.resale.sellerPayout.toFixed(2)));
-  assert.ok(html.includes('$' + example.buyback.customerPayout.toFixed(2)));
+  const cents = dollars => Math.round(dollars * 100);
+  assert.equal(example.source, 'pricing engine');
+  assert.deepEqual([example.modelId, example.asOf, example.paramsVersion], [examples.model_id, examples.as_of, examples.params_version]);
+  assert.ok(!('bookingFee' in example) && !('buyback' in example) && !('resale' in example));
+  assert.equal(cents(example.fee.dodonaShare) + cents(example.fee.supplierShare), cents(example.fee.total));
+  assert.equal(cents(example.fee.priceCapPart) + cents(example.fee.capacityReservationPart), cents(example.fee.total));
+  for (const s of Object.values(example.scenarios)) {
+    assert.equal(s.billedRatePerGpuHour, Math.min(s.postedRatePerGpuHour, example.capPerGpuHour), 'the lower of the cap and the posted rate');
+    assert.equal(cents(s.compute) + cents(example.fee.total), cents(s.total));
+  }
+  assert.equal(cents(example.transfer.price) - cents(example.transfer.dodonaFee), cents(example.transfer.sellerReceives));
+  for (const key of ['main.fee_total', 'main.rise.total', 'main.rise.saving', 'main.fall.total', 'early_claim.fee_total', 'transfer.seller']) assert.ok(html.includes(examples.text[key]), key);
+  assert.ok(html.includes(`as of ${examples.text.as_of}`));
   assert.equal(example.illustrative, true);
   assert.equal(example.finalPricing, false);
 });

@@ -1,8 +1,13 @@
-/** Sign-in page: one-click entry to the seeded consoles, sign in, create a demo account with any email, redirect to the console the role belongs to. */
+/**
+ * Sign-in page: one-click entry to the seeded consoles, sign in, create a demo account with any email, then go back to
+ * the booking page that sent the visitor here (only an allowed same-site `next`) or to the console the role belongs to.
+ */
 import { api, loadAccount, signOut, safeHome, openDemo } from '/platform-shell.js';
+import { returnPath } from '/return-path.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const $ = id => document.getElementById(id);
+const next = returnPath(location.search);
 
 function setError(formId, errId, message, field) {
   $(errId).textContent = message || '';
@@ -18,7 +23,7 @@ async function submit({ form, button, err, body, path, check }) {
   $(button).setAttribute('aria-busy', 'true');
   try {
     const result = await api(path, { method: 'POST', body: body() });
-    location.assign(safeHome(result.home || result.account?.home));
+    location.assign(next || safeHome(result.home || result.account?.home));
   } catch (error) {
     setError(form, err, error.status === 429 ? 'Too many tries from this address. Wait a few minutes and try again.' : error.message);
     $(button).disabled = false;
@@ -36,7 +41,7 @@ function wireSignIn() {
         : $('si-pass').value.length < 8 ? ['si-pass', 'Enter the password, at least 8 characters.'] : null),
     });
   });
-  document.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => openDemo(button.dataset.demo, button, $('si-demo-err'))));
+  document.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => openDemo(button.dataset.demo, button, $('si-demo-err'), next)));
 }
 
 function wireSignUp() {
@@ -66,7 +71,7 @@ async function showSignedIn() {
   if (!account) return;
   $('si-signed').hidden = false;
   $('si-signed-who').textContent = `${account.email} (${account.company})`;
-  $('si-signed-go').href = safeHome(account.home);
+  $('si-signed-go').href = next || safeHome(account.home);
   $('si-signed-out').addEventListener('click', signOut);
 }
 

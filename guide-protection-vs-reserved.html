@@ -28,10 +28,10 @@
       <thead><tr><th scope="col"></th><th scope="col">On-demand</th><th scope="col">Reserved capacity</th><th scope="col">Price cap</th></tr></thead>
       <tbody>
         <tr><th scope="row">Pay upfront</th><td>Nothing</td><td>Often a prepayment or monthly commitment</td><td>A fee per GPU-hour</td></tr>
-        <tr><th scope="row">Commitment</th><td>None</td><td>Months to years, use it or not</td><td>One window, optional to use</td></tr>
+        <tr><th scope="row">Commitment</th><td>None</td><td>Months to years, use it or not</td><td>One window, claimed by the claim-by date</td></tr>
         <tr><th scope="row">If prices rise</th><td>You pay more</td><td>Protected</td><td>Protected above the cap</td></tr>
         <tr><th scope="row">If prices fall</th><td>You pay less</td><td>You still pay the contract rate</td><td>You pay less or rent elsewhere</td></tr>
-        <tr><th scope="row">If plans change</th><td>No cost</td><td>You keep paying</td><td>Lose the fee, or resell it</td></tr>
+        <tr><th scope="row">If plans change</th><td>No cost</td><td>You keep paying</td><td>The fee is kept, or you transfer the contract</td></tr>
         <tr><th scope="row">GPUs available on your dates</th><td>Not guaranteed</td><td>Yes</td><td>Yes, through Dodona</td></tr>
       </tbody>
     </table></div>
@@ -44,17 +44,18 @@
     </dl>
 
     <h2 id="example">The same run, with and without a cap</h2>
-    <p>Take 100 H100 GPU-hours next month, with today's rate at $3.00 an hour. A cap at $3.00 costs $20 upfront. Here is the total in three outcomes.</p>
+    <p>Take <!-- EX:main.gpus --> H100s for one week next month, which is <!-- EX:main.gpu_hours --> GPU-hours, with the supplier’s posted rate at <!-- EX:main.posted_rate --> an hour. A cap at <!-- EX:main.cap_rate --> costs a <!-- EX:main.fee_total --> fee upfront. Here is the total in three outcomes.</p>
     <div class="guide-table-wrap"><table class="guide-table">
-      <thead><tr><th scope="col">Outcome</th><th scope="col">On-demand</th><th scope="col">Price cap at $3.00</th></tr></thead>
+      <thead><tr><th scope="col">Outcome</th><th scope="col">On-demand</th><th scope="col">Price cap at <!-- EX:main.cap_rate --></th></tr></thead>
       <tbody>
-        <tr><th scope="row">Price rises to $4</th><td>$400</td><td>$320</td></tr>
-        <tr><th scope="row">Price falls to $2</th><td>$200</td><td>$220</td></tr>
-        <tr><th scope="row">Run cancelled</th><td>$0</td><td>$20, less if resold</td></tr>
+        <tr><th scope="row">The rate rises to <!-- EX:main.rise.posted_rate --> an hour</th><td><!-- EX:main.rise.without_cap --></td><td><!-- EX:main.rise.compute --> + <!-- EX:main.fee_total --> fee = <strong><!-- EX:main.rise.total --></strong></td></tr>
+        <tr><th scope="row">The rate falls to <!-- EX:main.fall.posted_rate --> an hour</th><td><!-- EX:main.fall.without_cap --></td><td><!-- EX:main.fall.compute --> + <!-- EX:main.fee_total --> fee = <strong><!-- EX:main.fall.total --></strong></td></tr>
+        <tr><th scope="row">Plans change and you do not claim</th><td>Nothing</td><td>The <!-- EX:main.fee_total --> fee, which is kept</td></tr>
       </tbody>
     </table></div>
+    <p><!-- COPY:settlement --></p>
     <p>The cap costs a little when prices fall and saves a lot when they rise. That trade is worth making when a price rise would hurt more than the fee. Reserved capacity can beat both on rate, but only if you use every hour you commit to.</p>
-    <p class="mt-callout">Figures are examples to show how the options compare, not quotes. Reserved-capacity terms vary widely between providers.</p>
+    <p class="mt-callout">Figures from the pricing engine as of <!-- EX:as_of -->, to show how the options compare, not quotes. Reserved-capacity terms vary widely between providers.</p>
 
     <section class="guide-cta" aria-labelledby="cta-title">
       <h2 id="cta-title">Get a price on your next window</h2>
