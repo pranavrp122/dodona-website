@@ -92,6 +92,8 @@ const staticFiles = new Map([
   ['/privacy', ['privacy.html', 'text/html; charset=utf-8']],
   ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/agents', ['agents.html', 'text/html; charset=utf-8']],
+  ['/team', ['team.html', 'text/html; charset=utf-8']],
+  ['/team.html', ['team.html', 'text/html; charset=utf-8']],
   ['/assets/social-card.png', ['assets/social-card.png', 'image/png']],
   ['/assets/favicon.svg', ['assets/favicon.svg', 'image/svg+xml']],
   ['/home-media.js', ['home-media.js', 'text/javascript; charset=utf-8']],
@@ -503,7 +505,7 @@ export function createApp({
           response.writeHead(200, { 'Content-Type': type, 'Content-Length': content.length, 'Accept-Ranges': type.startsWith('video/') ? 'bytes' : 'none', 'Cache-Control': mediaCache });
           return response.end(request.method === 'HEAD' ? undefined : content);
         }
-        if (type.startsWith('text/html')) content = Buffer.from(renderPage(content.toString('utf8'), { settings: siteSettings, origin, path: path === 'privacy.html' ? '/privacy' : path === 'agents.html' ? '/agents' : '/' }));
+        if (type.startsWith('text/html')) content = Buffer.from(renderPage(content.toString('utf8'), { settings: siteSettings, origin, path: path === 'privacy.html' ? '/privacy' : path === 'agents.html' ? '/agents' : path === 'team.html' ? '/team' : '/' }));
         response.writeHead(200, { 'Content-Type': type, 'Content-Length': content.length, 'Cache-Control': 'no-cache' });
         return response.end(request.method === 'HEAD' ? undefined : content);
       }

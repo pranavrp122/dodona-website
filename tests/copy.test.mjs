@@ -14,7 +14,7 @@ const card = { number: '4242424242424242', expMonth: 12, expYear: 2030, cvc: '12
 // a well-formed ed25519 public key (32 zero bytes); it is only parsed, never used to connect
 const SSH_KEY = `ssh-ed25519 ${Buffer.concat([Buffer.from([0, 0, 0, 11]), Buffer.from('ssh-ed25519'), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32)]).toString('base64')} sam@laptop`;
 
-const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/compute', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit', '/book'];
+const SIGNED_OUT_PAGES = ['/', '/sign-in', '/offers', '/checkout', '/orders', '/orders/DOD-ABC123', '/compute', '/dashboard', '/provider', '/admin', '/docs/neocloud-api', '/methodology', '/audit', '/book', '/team'];
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const ALLOWED_CLASS = /(?:^|-)(?:tag|pill|badge|banner)(?:-|$)|^c-demo$|^c-strip$|^p-clock/;
 
